@@ -1,0 +1,1028 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b1026">
+<title>理财对战 · Money Battle</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Noto+Sans+SC:wght@500;700;900&display=swap">
+<style>
+/* 流程：主选单 → (联机：名字+房间密码) → 选角 → 战斗。深色擂台风格，单一主题，不跟随浅色模式。 */
+:root{
+  color-scheme:dark;
+  --sky-top:#0b1026; --sky-mid:#1d1846; --sky-low:#4a2a5e; --city:#120f2a; --window:#f7c95c;
+  --floor:#1a1533; --floor-line:#3a2f66;
+  --L:#38a3ff; --L-dark:#1667b8; --R:#ff5468; --R-dark:#b0263a;
+  --gold:#ffc83d; --ok:#3ee08f; --bad:#ff5468; --spark:#fff6c2;
+  --panel:rgba(12,10,32,.92); --panel-line:rgba(255,255,255,.16); --fg:#f4f2ff; --muted:#b3acd6;
+  --font:"Noto Sans SC",system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
+  --display:"Bungee","Noto Sans SC",system-ui,sans-serif;
+  --gx:max(14px,env(safe-area-inset-left,0px)); --gr:max(14px,env(safe-area-inset-right,0px)); --gb:max(14px,env(safe-area-inset-bottom,0px));
+}
+[hidden]{display:none!important}
+html,body{height:100%;overflow:hidden}
+body{background:var(--sky-top);color:var(--fg);font-family:var(--font);
+  touch-action:manipulation;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+button{font:inherit;color:inherit;cursor:pointer}
+input{font:inherit;user-select:text;-webkit-user-select:text}
+button:focus-visible,input:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+button:disabled{cursor:default}
+#game{position:relative;height:100%;overflow:hidden;background:linear-gradient(var(--sky-top),var(--sky-mid) 40%,var(--sky-low) 75%)}
+.screen{position:absolute;inset:0;overflow:hidden}
+.tool{font-size:13px;padding:6px 10px;border-radius:6px;border:1px solid var(--panel-line);background:var(--panel)}
+.langG{position:absolute;top:max(10px,env(safe-area-inset-top,0px));right:var(--gr);z-index:20}
+.big{min-height:clamp(52px,7.5vh,72px);padding:0 22px;border-radius:14px;border:none;background:var(--gold);color:#2a1a00;font-weight:900;font-size:clamp(19px,2.8vh,28px)}
+.big:disabled{opacity:.45}
+.ghost{min-height:46px;padding:0 18px;border-radius:12px;border:2px solid var(--panel-line);background:transparent;font-weight:700;font-size:17px}
+
+/* 主选单 / 联机入口 */
+#scr-menu,#scr-join{display:grid;place-items:center;overflow:auto;padding:56px var(--gr) 24px var(--gx)}
+.menuCard{width:min(520px,100%);display:flex;flex-direction:column;gap:14px;text-align:center}
+.menuCard h1{margin:0;font-family:var(--display);font-weight:400;font-size:clamp(40px,9vh,84px);color:var(--gold);line-height:1;text-shadow:0 5px 0 #3a1400}
+.menuCard h2{margin:0;font-size:clamp(24px,4vh,36px);color:var(--gold)}
+.menuCard .sub{font-family:var(--display);letter-spacing:.15em;color:var(--muted);margin-bottom:10px}
+.modeBtn{display:flex;flex-direction:column;align-items:center;gap:4px;min-height:clamp(84px,14vh,120px)}
+.modeBtn small{font-weight:500;font-size:.6em;opacity:.8}
+.modeBtn.online{background:var(--L);color:#04213f}
+.menuCard label{text-align:left;font-weight:700;color:var(--muted);margin-bottom:-6px}
+.menuCard input{min-height:54px;border-radius:12px;border:3px solid var(--panel-line);background:rgba(255,255,255,.07);color:var(--fg);padding:0 14px;font-size:20px}
+.menuCard input:focus{border-color:var(--gold)}
+#joinMsg{margin:0;min-height:1.4em;color:var(--bad);font-weight:700}
+#joinMsg.info{color:var(--gold)}
+.hint{margin:0;font-size:14px;line-height:1.5;color:var(--muted)}
+
+/* 选角：左右各一个面板，各选各的 */
+#scr-select{display:grid;grid-template-rows:auto minmax(0,1fr);padding:0 var(--gr) var(--gb) var(--gx)}
+.selhead{display:flex;align-items:center;gap:12px;padding:max(10px,env(safe-area-inset-top,0px)) 70px 8px 0}
+.selhead h2{margin:0;font-family:var(--display);font-weight:400;font-size:clamp(20px,3.6vh,34px);color:var(--gold);letter-spacing:.04em}
+#selRoom{color:var(--muted);font-size:14px;margin-right:auto}
+.selmain{display:grid;grid-template-columns:1fr minmax(90px,14%) 1fr;gap:12px;min-height:0}
+.sel{display:flex;flex-direction:column;gap:8px;min-height:0;min-width:0;padding:12px;border-radius:16px;background:var(--panel);border:3px solid var(--panel-line)}
+.sel.L{border-color:var(--L)} .sel.R{border-color:var(--R)}
+.selname{display:flex;align-items:baseline;gap:10px;white-space:nowrap;overflow:hidden}
+.selname .pn{font-family:var(--display);font-size:clamp(20px,3.2vh,30px)}
+.sel.L .pn{color:var(--L)} .sel.R .pn{color:var(--R)}
+.selname .pname{font-weight:700;font-size:clamp(15px,2.2vh,20px);overflow:hidden;text-overflow:ellipsis}
+.selprev{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:4px;text-align:center;
+  background:radial-gradient(ellipse at 50% 100%,rgba(255,255,255,.1),transparent 65%);border-radius:12px}
+.selprev .pv{flex:1;min-height:0;aspect-ratio:160/200;max-width:100%}
+.selprev .pv svg{width:100%;height:100%;display:block}
+.sel.R.alt .pv{filter:hue-rotate(150deg)}
+.cname{font-weight:900;font-size:clamp(18px,3vh,28px)}
+.cmove{color:var(--gold);font-weight:700;font-size:clamp(13px,1.9vh,17px)}
+.cquote{color:var(--muted);font-size:clamp(12px,1.7vh,15px);min-height:1.3em}
+.selgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.tile{position:relative;aspect-ratio:1.25;border-radius:12px;border:3px solid var(--panel-line);background:linear-gradient(#2a2358,#17133a);padding:0;overflow:hidden}
+.tile svg{width:100%;height:100%;display:block}
+.tile .bob,.tile .tails{animation:none}
+.tile .tn{position:absolute;left:0;right:0;bottom:0;padding:1px 2px;font-size:clamp(11px,1.6vh,14px);font-weight:700;background:rgba(0,0,0,.6);text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile.on{border-color:var(--gold);box-shadow:0 0 0 3px rgba(255,200,61,.45)}
+.sel.L .tile.on{border-color:var(--L);box-shadow:0 0 0 3px rgba(56,163,255,.5)} .sel.R .tile.on{border-color:var(--R);box-shadow:0 0 0 3px rgba(255,84,104,.5)}
+.tile:disabled:not(.on){opacity:.5}
+.rdy{min-height:clamp(46px,6.4vh,62px);border-radius:12px;border:none;font-weight:900;font-size:clamp(17px,2.5vh,24px);color:#fff}
+.sel.L .rdy{background:var(--L-dark)} .sel.R .rdy{background:var(--R-dark)}
+.sel.ready .rdy{background:var(--ok);color:#05351e}
+.rdy:disabled{opacity:.55}
+.sel.ready .rdy:disabled{opacity:1}
+.sel.absent .selprev,.sel.absent .selgrid{opacity:.35}
+.selmid{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;color:var(--muted);font-size:14px;line-height:1.5}
+.selmid .vs{font-family:var(--display);font-size:clamp(34px,7vh,64px);color:var(--gold);text-shadow:0 4px 0 #3a1400}
+#cd{position:absolute;inset:0;z-index:12;display:grid;place-items:center;background:rgba(6,5,20,.55);font-family:var(--display);font-size:clamp(90px,26vh,260px);color:var(--gold);-webkit-text-stroke:4px #3a1400;text-shadow:0 8px 0 #3a1400}
+
+/* 战斗：HUD / 擂台 / 底部作答面板 */
+#scr-fight{display:grid;grid-template-rows:auto minmax(120px,1fr) auto}
+.hud{display:grid;grid-template-columns:1fr auto 1fr;gap:14px;align-items:start;padding:10px var(--gr) 4px var(--gx)}
+.hpbox{display:flex;flex-direction:column;gap:3px;min-width:0}
+.hprow{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.hpbox.R .hprow{flex-direction:row-reverse}
+.hpname{font-weight:900;font-size:clamp(16px,2.4vh,26px);letter-spacing:.03em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hpbox.L .hpname{color:var(--L)} .hpbox.R .hpname{color:var(--R)}
+.hpnum{font-family:var(--display);font-size:clamp(13px,1.8vh,18px);font-variant-numeric:tabular-nums}
+.hpbar{position:relative;height:clamp(16px,2.8vh,28px);background:#2a0d1a;box-shadow:inset 0 0 0 2px rgba(255,255,255,.3)}
+.hpbox.L .hpbar{clip-path:polygon(0 0,100% 0,calc(100% - 16px) 100%,0 100%)}
+.hpbox.R .hpbar{clip-path:polygon(0 0,100% 0,100% 100%,16px 100%)}
+.hpbar i{position:absolute;inset:0;transform-origin:left}
+.hpbox.R .hpbar i{transform-origin:right}
+.hpbar .trail{background:#fff;transition:transform .5s .5s ease-out}
+.hpbar .fill{transition:transform .1s}
+.hpbox.L .fill{background:linear-gradient(var(--L),var(--L-dark))} .hpbox.R .fill{background:linear-gradient(var(--R),var(--R-dark))}
+.teamTimer{font-family:var(--display);font-size:clamp(18px,3vh,32px);line-height:1;min-width:2.1em;text-align:center;padding:4px 7px;border-radius:8px;background:rgba(12,10,32,.82);border:2px solid rgba(255,255,255,.18);font-variant-numeric:tabular-nums}
+.teamTimer.low{color:var(--bad);border-color:var(--bad);animation:pulse .5s infinite alternate}
+.teamTimer.paused{color:var(--muted);font-size:clamp(12px,1.7vh,17px);font-family:var(--font)}
+.mid{display:flex;flex-direction:column;align-items:center;gap:4px}
+#round{font-family:var(--display);font-size:clamp(14px,2vh,20px);color:var(--gold);letter-spacing:.04em}
+#roomTag{font-size:12px;color:var(--muted)}
+.tools{display:flex;gap:6px}
+
+.stage{position:relative;min-height:0;overflow:hidden}
+.skyline{position:absolute;left:0;right:0;bottom:12%;width:100%;height:45%}
+.stage::after{content:"";position:absolute;left:0;right:0;bottom:0;height:12%;background:var(--floor);border-top:2px solid var(--floor-line)}
+.fighter{position:absolute;bottom:4%;height:72%;max-height:46vh;max-width:36%;aspect-ratio:160/200;z-index:2}
+.fighter.L{left:14%} .fighter.R{right:14%}
+.fighter svg{display:block;width:100%;height:100%;overflow:visible}
+.fighter.alt{filter:hue-rotate(150deg)}
+.bob{animation:stance .9s ease-in-out infinite;transform-box:view-box;transform-origin:80px 196px}
+.fighter[data-pose="ko"] .bob,.fighter[data-pose="launch"] .bob{animation:none}
+.part{transform-box:view-box;transition:transform .08s ease-out}
+.tails{animation:flutter .35s ease-in-out infinite alternate;transform-box:view-box;transform-origin:66px 36px}
+/* 姿势（面向右画；右边整体镜像） */
+.armF{transform:rotate(-55deg)} .armB{transform:rotate(-35deg)} .legF{transform:rotate(-14deg)} .legB{transform:rotate(16deg)}
+[data-pose="jab"] .rig{transform:rotate(7deg)} [data-pose="jab"] .armF{transform:rotate(0deg) scaleX(1.12)} [data-pose="jab"] .armB{transform:rotate(-45deg)}
+[data-pose="kick"] .rig{transform:rotate(-16deg)} [data-pose="kick"] .legF{transform:rotate(-100deg)} [data-pose="kick"] .legB{transform:rotate(8deg)}
+[data-pose="kick"] .armF{transform:rotate(-95deg)} [data-pose="kick"] .armB{transform:rotate(20deg)}
+[data-pose="hurt"] .rig{transform:rotate(-16deg)} [data-pose="hurt"] .head{transform:rotate(-22deg)}
+[data-pose="hurt"] .armF{transform:rotate(55deg)} [data-pose="hurt"] .armB{transform:rotate(70deg)}
+[data-pose="launch"] .rig{transform:rotate(-40deg)} [data-pose="launch"] .head{transform:rotate(-30deg)}
+[data-pose="launch"] .armF{transform:rotate(-140deg)} [data-pose="launch"] .armB{transform:rotate(-160deg)} [data-pose="launch"] .legF{transform:rotate(-40deg)}
+[data-pose="ko"] .rig{transform:rotate(-88deg)} [data-pose="ko"] .head{transform:rotate(-10deg)}
+[data-pose="ko"] .armF{transform:rotate(-170deg)} [data-pose="ko"] .armB{transform:rotate(-180deg)} [data-pose="ko"] .legF{transform:rotate(-8deg)} [data-pose="ko"] .legB{transform:rotate(6deg)}
+.fighter[data-pose="ko"]{filter:grayscale(.7) brightness(.8)}
+.fighter.alt[data-pose="ko"]{filter:hue-rotate(150deg) grayscale(.7) brightness(.8)}
+[data-pose="miss"] .rig{transform:rotate(9deg) translateY(4px)} [data-pose="miss"] .head{transform:rotate(28deg)}
+[data-pose="miss"] .armF{transform:rotate(78deg)} [data-pose="miss"] .armB{transform:rotate(82deg)}
+[data-pose="win"] .rig{transform:translateY(-12px)} [data-pose="win"] .armF{transform:rotate(-110deg)} [data-pose="win"] .armB{transform:rotate(-60deg)}
+[data-pose="win"] .bob{animation:hop .5s ease-in-out infinite}
+.fighter[data-pose="ko"] .rig,.fighter[data-pose="launch"] .rig{transition-duration:.25s}
+.bubble{position:absolute;left:50%;bottom:100%;transform:translate(-50%,-4px);white-space:nowrap;z-index:4;
+  font-weight:900;font-size:clamp(14px,2.2vh,22px);padding:4px 12px;border-radius:999px;background:var(--panel);border:2px solid var(--panel-line)}
+.bubble:empty{display:none}
+.bubble.correct{color:var(--ok);border-color:var(--ok)} .bubble.wrong,.bubble.timeout{color:var(--bad);border-color:var(--bad)}
+
+.fx{position:absolute;pointer-events:none;z-index:5}
+.spark{width:clamp(70px,14vh,150px);aspect-ratio:1;transform:translate(-50%,-50%);
+  background:conic-gradient(from 10deg,var(--spark) 0 6%,transparent 0 12.5%,var(--spark) 0 18.5%,transparent 0 25%,var(--spark) 0 31%,transparent 0 37.5%,
+    var(--spark) 0 43.5%,transparent 0 50%,var(--spark) 0 56%,transparent 0 62.5%,var(--spark) 0 68.5%,transparent 0 75%,var(--spark) 0 81%,transparent 0 87.5%,var(--spark) 0 93.5%,transparent 0);
+  -webkit-mask:radial-gradient(circle,#000 18%,rgba(0,0,0,.8) 35%,transparent 70%);mask:radial-gradient(circle,#000 18%,rgba(0,0,0,.8) 35%,transparent 70%);
+  animation:spark .28s ease-out forwards}
+.spark.big{width:clamp(130px,26vh,280px);animation-duration:.42s}
+.spark::after{content:"";position:absolute;inset:30%;border-radius:50%;background:#fff;box-shadow:0 0 30px 10px var(--gold)}
+.num{font-family:var(--display);font-size:clamp(26px,5vh,52px);color:var(--gold);transform:translate(-50%,-50%);text-shadow:0 3px 0 #7a3b00,0 0 12px rgba(0,0,0,.6);animation:num .8s ease-out forwards}
+.combo{font-family:var(--display);font-size:clamp(20px,4vh,40px);line-height:1;top:8%;color:#fff;text-shadow:0 3px 0 #000;animation:combo 1.1s ease-out forwards}
+.combo b{display:block;font-size:1.3em;color:var(--gold)}
+.combo.L{left:4%} .combo.R{right:4%;text-align:right}
+.tag{font-family:var(--display);font-size:clamp(20px,3.6vh,36px);transform:translate(-50%,-50%);color:var(--bad);text-shadow:0 3px 0 #000;animation:num 1s ease-out forwards}
+.announce{left:50%;top:45%;font-family:var(--display);font-size:clamp(44px,12vh,130px);line-height:1;white-space:nowrap;color:var(--gold);
+  -webkit-text-stroke:3px #3a1400;text-shadow:0 6px 0 #3a1400;transform:translate(-50%,-50%);animation:announce 1s ease-out forwards}
+.announce.ko{color:#ff3b3b;-webkit-text-stroke-color:#fff;text-shadow:0 0 40px #ff3b3b;animation-duration:1.8s}
+
+/* 作答面板（比之前小：字、选项、按钮都缩小，把画面让给战斗） */
+.bottom{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;background:var(--floor);
+  background-image:repeating-linear-gradient(90deg,transparent 0 79px,var(--floor-line) 79px 80px);padding:0 var(--gr) var(--gb) var(--gx)}
+#scr-fight.online .bottom{justify-content:center}
+.pad{display:flex;flex-direction:column;gap:clamp(5px,.8vh,8px);width:min(36%,430px);min-width:0;box-sizing:border-box;
+  padding:clamp(8px,1.2vh,12px);border-radius:14px;background:var(--panel);border:3px solid var(--panel-line)}
+#scr-fight.online .pad{width:min(100%,520px)}
+#pad-L{border-color:var(--L)} #pad-R{border-color:var(--R)}
+.padhead{display:flex;justify-content:space-between;gap:8px;font-size:clamp(12px,1.6vh,15px);color:var(--muted)}
+#pad-L .padhead b{color:var(--L)} #pad-R .padhead b{color:var(--R)}
+.padhead .progress{font-weight:800;color:var(--fg);white-space:nowrap}
+.q{margin:0;font-weight:700;font-size:clamp(15px,2.2vh,22px);line-height:1.3;text-wrap:pretty;min-height:calc(1.3em*2)}
+.opts{display:grid;gap:clamp(5px,.8vh,8px)}
+.opt{display:flex;align-items:center;gap:10px;text-align:left;min-height:clamp(38px,5.6vh,56px);padding:4px 10px;border-radius:10px;
+  border:2px solid var(--panel-line);background:rgba(255,255,255,.06);font-size:clamp(14px,2vh,19px);font-weight:500;line-height:1.2}
+.opt b{font-family:var(--display);font-weight:400;font-size:clamp(18px,2.8vh,28px);min-width:1.1em;text-align:center}
+.opt.picked{border-color:var(--gold);background:rgba(255,200,61,.2)}
+.opt.answer{border-color:var(--ok);background:rgba(62,224,143,.22)}
+.opt.miss{border-color:var(--bad);background:rgba(255,84,104,.2)}
+.opt:disabled:not(.picked):not(.answer){opacity:.55}
+.feedback{height:calc(1.3em*2);overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;font-size:clamp(11px,1.5vh,14px);line-height:1.3;color:var(--muted)}
+.feedback.good{color:var(--ok)} .feedback.bad{color:#ff8b9a}
+.lock{min-height:clamp(42px,6vh,58px);border-radius:10px;border:none;font-weight:900;font-size:clamp(16px,2.3vh,24px);color:#fff}
+#pad-L .lock{background:var(--L-dark)} #pad-R .lock{background:var(--R-dark)}
+.lock:disabled{opacity:.45}
+.lock.correct{background:var(--ok)!important;color:#05351e;opacity:1}
+.lock.wrong,.lock.timeout{background:#5a2232!important;opacity:1}
+.pad.done{opacity:.8;border-style:dashed}
+.pad.done .q{color:var(--ok);text-align:center;padding:1em 0}
+.pad.done .feedback{display:none}
+
+/* 弹层：结算 / 暂停 */
+.overlay{position:absolute;inset:0;z-index:10;display:grid;place-items:center;background:rgba(6,5,20,.6);padding:16px var(--gr) 16px var(--gx)}
+.card{width:min(560px,100%);box-sizing:border-box;display:flex;flex-direction:column;gap:12px;padding:clamp(18px,3vh,30px);border-radius:20px;background:var(--panel);border:3px solid var(--gold);text-align:center}
+.card h1{margin:0;font-family:var(--display);font-weight:400;font-size:clamp(30px,6vh,56px);color:var(--gold);line-height:1.1}
+.card .sub{font-size:clamp(16px,2.4vh,22px);font-weight:700}
+.card p{margin:0;font-size:clamp(14px,2vh,18px);line-height:1.6;color:var(--muted)}
+
+@keyframes stance{50%{transform:translateY(3px) scaleY(.985)}}
+@keyframes hop{50%{transform:translateY(-16px)}}
+@keyframes flutter{to{transform:rotate(-14deg)}}
+@keyframes pulse{to{transform:scale(1.12)}}
+@keyframes spark{from{transform:translate(-50%,-50%) scale(.3) rotate(0);opacity:1}to{transform:translate(-50%,-50%) scale(1.25) rotate(25deg);opacity:0}}
+@keyframes num{0%{transform:translate(-50%,-50%) scale(1.6);opacity:1}20%{transform:translate(-50%,-60%) scale(1)}100%{transform:translate(-50%,-160%);opacity:0}}
+@keyframes combo{0%{transform:scale(1.8);opacity:0}12%{transform:scale(1);opacity:1}80%{opacity:1}100%{opacity:0}}
+@keyframes announce{0%{transform:translate(-50%,-50%) scale(2.6);opacity:0}15%{transform:translate(-50%,-50%) scale(1);opacity:1}75%{opacity:1}100%{transform:translate(-50%,-50%) scale(1.05);opacity:0}}
+@keyframes flash{from{opacity:.85}to{opacity:0}}
+
+@media (max-width:820px){
+  .hud{gap:8px;padding:8px 10px 5px}
+  .teamTimer{font-size:clamp(16px,4vw,24px);min-width:1.8em}
+  .hpname{font-size:clamp(14px,3.5vw,20px)} .hpnum{font-size:clamp(11px,2.7vw,16px)}
+  #game #scr-fight{grid-template-rows:auto minmax(96px,1fr) auto}
+  .bottom{gap:8px}
+  .pad{width:calc(50% - 4px)} #scr-fight.online .pad{width:100%}
+  .padhead{font-size:clamp(11px,2.8vw,15px)}
+  .q{font-size:clamp(14px,3.8vw,20px);min-height:0}
+  .opt{font-size:clamp(13px,3.5vw,19px);gap:8px}
+  .feedback{font-size:clamp(11px,2.7vw,14px);height:1.3em;-webkit-line-clamp:1}
+  .fighter.L{left:6%} .fighter.R{right:6%}
+  #scr-select{overflow:auto;display:block}
+  .selmain{grid-template-columns:1fr;gap:10px}
+  .selmid{display:none}
+  .selhead h2{white-space:nowrap;font-size:22px} .selhead .ghost{white-space:nowrap}
+  .selprev .pv{flex:none;height:14vh}
+  .sel:not(.ctl) .selgrid,.sel:not(.ctl) .pv{display:none}
+}
+@media (prefers-reduced-motion:reduce){
+  .bob,.tails,.teamTimer.low{animation:none}
+  .spark,.num,.combo,.tag,.announce{animation-duration:.01ms!important}
+}
+</style>
+</head>
+<body>
+<div id="game">
+  <button class="tool langG" id="langG" data-act="lang"></button>
+
+  <section class="screen" id="scr-menu">
+    <div class="menuCard">
+      <h1 data-t="title"></h1>
+      <div class="sub" data-t="sub"></div>
+      <button class="big modeBtn" data-act="local"><b data-t="modeLocal"></b><small data-t="modeLocalSub"></small></button>
+      <button class="big modeBtn online" data-act="online"><b data-t="modeOnline"></b><small data-t="modeOnlineSub"></small></button>
+    </div>
+  </section>
+
+  <section class="screen" id="scr-join" hidden>
+    <div class="menuCard">
+      <h2 data-t="joinTitle"></h2>
+      <label for="nameIn" data-t="yourName"></label>
+      <input id="nameIn" maxlength="12" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-ph="namePh">
+      <label for="roomIn" data-t="roomPass"></label>
+      <input id="roomIn" maxlength="24" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-ph="roomPh">
+      <p id="joinMsg" aria-live="polite"></p>
+      <button class="big" id="joinBtn" data-act="join" data-t="joinBtn"></button>
+      <button class="ghost" data-act="menu" data-t="back"></button>
+      <p class="hint" id="joinHint"></p>
+    </div>
+  </section>
+
+  <section class="screen" id="scr-select" hidden>
+    <header class="selhead">
+      <h2 data-t="selTitle"></h2><span id="selRoom"></span>
+      <button class="ghost" data-act="menu" data-t="back"></button>
+    </header>
+    <div class="selmain" id="selmain">
+      <div class="selmid" id="selmid"><div class="vs">VS</div><div data-t="howto"></div></div>
+    </div>
+    <div id="cd" hidden></div>
+  </section>
+
+  <section class="screen" id="scr-fight" hidden>
+    <header class="hud">
+      <div class="hpbox L">
+        <div class="hprow"><span class="hpname"></span><span class="teamTimer" id="timer-L">20</span></div>
+        <div class="hpbar"><i class="trail"></i><i class="fill"></i></div><span class="hpnum"></span>
+      </div>
+      <div class="mid">
+        <span id="round">MONEY BATTLE</span><span id="roomTag"></span>
+        <div class="tools">
+          <button class="tool" id="pauseBtn" data-act="pause" aria-label="Pause">⏸</button>
+          <button class="tool langToggle" data-act="lang"></button>
+        </div>
+      </div>
+      <div class="hpbox R">
+        <div class="hprow"><span class="hpname"></span><span class="teamTimer" id="timer-R">20</span></div>
+        <div class="hpbar"><i class="trail"></i><i class="fill"></i></div><span class="hpnum"></span>
+      </div>
+    </header>
+    <main class="stage" id="stage">
+<svg class="skyline" viewBox="0 0 1200 200" preserveAspectRatio="none" aria-hidden="true">
+      <g fill="var(--city)">
+        <rect x="0" y="110" width="70" height="90"/><rect x="60" y="70" width="55" height="130"/><rect x="120" y="120" width="80" height="80"/>
+        <rect x="205" y="40" width="45" height="160"/><rect x="255" y="95" width="70" height="105"/><rect x="330" y="60" width="50" height="140"/>
+        <rect x="385" y="125" width="90" height="75"/><rect x="480" y="20" width="36" height="180"/><rect x="530" y="20" width="36" height="180"/>
+        <rect x="510" y="80" width="30" height="8"/><rect x="580" y="100" width="75" height="100"/><rect x="660" y="55" width="60" height="145"/>
+        <rect x="725" y="115" width="85" height="85"/><rect x="815" y="35" width="50" height="165"/><rect x="870" y="90" width="70" height="110"/>
+        <rect x="945" y="65" width="55" height="135"/><rect x="1005" y="120" width="85" height="80"/><rect x="1095" y="80" width="105" height="120"/>
+      </g>
+      <g fill="var(--window)" opacity=".55">
+        <rect x="72" y="85" width="6" height="8"/><rect x="92" y="105" width="6" height="8"/><rect x="215" y="60" width="6" height="8"/>
+        <rect x="230" y="100" width="6" height="8"/><rect x="342" y="80" width="6" height="8"/><rect x="490" y="45" width="5" height="7"/>
+        <rect x="545" y="70" width="5" height="7"/><rect x="672" y="75" width="6" height="8"/><rect x="826" y="60" width="6" height="8"/>
+        <rect x="840" y="120" width="6" height="8"/><rect x="958" y="90" width="6" height="8"/><rect x="1110" y="100" width="6" height="8"/>
+      </g>
+    </svg>
+      <div class="fighter L" id="f-L" data-pose="guard"><div class="bubble"></div></div>
+      <div class="fighter R" id="f-R" data-pose="guard"><div class="bubble"></div></div>
+    </main>
+    <div class="bottom" id="bottom"></div>
+  </section>
+
+  <div class="overlay" id="ovResult" hidden>
+    <div class="card">
+      <h1 id="ovTitle"></h1><div class="sub" id="ovSub"></div>
+      <button class="big" data-act="rematch" data-t="rematch"></button>
+      <button class="ghost" data-act="menu" data-t="toMenu"></button>
+    </div>
+  </div>
+  <div class="overlay" id="ovPause" hidden>
+    <div class="card">
+      <h1 id="pTitle"></h1><p id="pText"></p>
+      <button class="big" id="pResume" data-act="resume" data-t="resume"></button>
+      <button class="ghost" id="pRestart" data-act="restart"></button>
+      <button class="ghost" id="pMenu" data-act="menu"></button>
+    </div>
+  </div>
+</div>
+
+<script>
+const CONFIG = { HP:100, DMG:20, TIME:20, ROUNDS:10, FEEDBACK_MS:1450, COUNTDOWN:3, PEER_TTL:7000 };
+// 联机：填入你的 Supabase 项目网址和 anon key（Project Settings → API）。留空时只能在同一浏览器的两个分页里测试。
+const ONLINE = { SUPABASE_URL:'https://nwhguesfzjphlswihkeb.supabase.co', SUPABASE_KEY:'sb_publishable_5cvfkk8Ku8SFFawuhHEvFA_6C8vBeyh', LIB:'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.86.2/dist/umd/supabase.js' };
+
+const CAT = {
+  save:  { zh: '储蓄', en: 'Savings' },
+  spend: { zh: '消费判断', en: 'Smart Spending' },
+  budget:{ zh: '预算', en: 'Budgeting' },
+  biz:   { zh: '创业', en: 'Entrepreneurship' },
+  profit:{ zh: '利润计算', en: 'Profit' },
+  risk:  { zh: '风险判断', en: 'Risk' },
+  solve: { zh: '解决问题', en: 'Problem Solving' },
+};
+
+// [类别, 正确选项索引, [中文题目, [A,B,C], 中文解释], [English question, [A,B,C], explanation]]
+const RAW = [
+  ['save',2,['每周存 RM10，一年（52 周）可以存多少？',['RM480','RM600','RM520'],'RM10 × 52 = RM520。'],
+    ['Save RM10 every week. How much will you have after one year (52 weeks)?',['RM480','RM600','RM520'],'RM10 × 52 = RM520.']],
+  ['save',0,['想在 3 个月后买 RM150 的耳机，每月至少要存多少？',['RM50','RM30','RM75'],'RM150 ÷ 3 = RM50。'],
+    ['You want RM150 headphones in 3 months. How much must you save each month?',['RM50','RM30','RM75'],'RM150 ÷ 3 = RM50.']],
+  ['save',2,['收到 RM100 红包，"先存后花"是什么意思？',['先买想要的东西，剩下再存','全部存起来，一分不花','先把一部分存起来，剩下再花'],'先存一部分，才能确保储蓄不被花掉。'],
+    ['You get RM100 in ang pao. What does "save first, spend later" mean?',['Buy what you want first, save what is left','Save all of it and spend nothing','Save a portion first, then spend the rest'],'Saving first makes sure your savings don\'t get spent.']],
+  ['save',0,['存 RM1,000，年利率 3%，一年后利息是多少？',['RM30','RM3','RM300'],'RM1,000 × 3% = RM30。'],
+    ['You save RM1,000 at 3% interest a year. How much interest after one year?',['RM30','RM3','RM300'],'RM1,000 × 3% = RM30.']],
+  ['save',2,['紧急备用金主要用来做什么？',['借给朋友','买打折商品','应付突发情况，例如手机坏了'],'备用金是为意外开销准备的。'],
+    ['What is an emergency fund mainly for?',['Lending to friends','Buying items on sale','Unexpected costs, like a broken phone'],'An emergency fund is for costs you didn\'t plan for.']],
+  ['save',0,['每月零用钱 RM200，存 20%，每月存多少？',['RM40','RM20','RM60'],'RM200 × 20% = RM40。'],
+    ['Your allowance is RM200 a month and you save 20%. How much do you save each month?',['RM40','RM20','RM60'],'RM200 × 20% = RM40.']],
+  ['save',2,['哪种储蓄习惯最容易坚持？',['月底剩多少就存多少','想起来才存','一拿到钱就先存固定金额'],'先存固定金额，储蓄才不会被花光。'],
+    ['Which saving habit is easiest to keep?',['Save whatever is left at month end','Save whenever you remember','Save a fixed amount as soon as you get money'],'Saving a fixed amount first stops it from being spent.']],
+  ['save',0,['目标存 RM600，已存 RM240，每周存 RM30，还要几周？',['12 周','8 周','20 周'],'(RM600 − RM240) ÷ RM30 = 12 周。'],
+    ['Your goal is RM600. You have RM240 and save RM30 a week. How many more weeks?',['12 weeks','8 weeks','20 weeks'],'(RM600 − RM240) ÷ RM30 = 12 weeks.']],
+
+  ['spend',2,['下列哪一项属于"需要"而不是"想要"？',['最新款球鞋','游戏皮肤','上学用的文具'],'文具是上学必需的。'],
+    ['Which of these is a "need", not a "want"?',['The latest sneakers','A game skin','Stationery for school'],'You need stationery for school.']],
+  ['spend',1,['同一款饮料，哪种买法每瓶最便宜？',['单买 RM2.50 一瓶','6 瓶装 RM12','4 瓶装 RM11'],'RM12 ÷ 6 = RM2.00；RM11 ÷ 4 = RM2.75。'],
+    ['Same drink, different packs. Which is cheapest per bottle?',['RM2.50 for 1 bottle','RM12 for a 6-pack','RM11 for a 4-pack'],'RM12 ÷ 6 = RM2.00; RM11 ÷ 4 = RM2.75.']],
+  ['spend',2,['网购看到"限时 5 分钟！"，最好怎么做？',['马上下单以免错过','多买几件凑优惠','先冷静想想是否真的需要'],'限时是制造紧迫感，先判断是否需要。'],
+    ['An online shop says "Only 5 minutes left!" What should you do?',['Order now so you don\'t miss out','Buy more to get a bigger discount','Pause and think whether you really need it'],'Countdowns create pressure. Decide if you need it first.']],
+  ['spend',0,['原价 RM80，现在有 25% 折扣，售价是多少？',['RM60','RM20','RM55'],'RM80 × (100% − 25%) = RM60。'],
+    ['An item costs RM80 and is 25% off. What is the sale price?',['RM60','RM20','RM55'],'RM80 × (100% − 25%) = RM60.']],
+  ['spend',1,['"买一送一，两件 RM30"，但你只需要一件，也没人要另一件。怎么判断？',['很划算，一定要买','等于用 RM30 买一件，第二件用不到就没意义','应该买两组'],'用不到的东西不算省钱。'],
+    ['"Buy 1 free 1, RM30 for two", but you only need one and nobody wants the other. Is it a good deal?',['Great deal, must buy','It is just RM30 for one item; a spare you won\'t use saves nothing','Buy two sets'],'Something you won\'t use is not a saving.']],
+  ['spend',0,['同样 RM100 的东西，哪家店更便宜？',['甲店：20% 折扣','乙店：直接减 RM15','一样便宜'],'甲店 RM80，乙店 RM85。'],
+    ['The same RM100 item. Which shop is cheaper?',['Shop A: 20% off','Shop B: RM15 off','Same price'],'Shop A is RM80, Shop B is RM85.']],
+  ['spend',1,['每天买一杯 RM6 的奶茶，一个月（30 天）花多少？',['RM120','RM180','RM200'],'RM6 × 30 = RM180。'],
+    ['You buy a RM6 bubble tea every day. How much is that in a month (30 days)?',['RM120','RM180','RM200'],'RM6 × 30 = RM180.']],
+  ['spend',2,['哪一个是冲动消费的常见信号？',['购物前比较价格','购物前列清单','看到广告就想马上买'],'没计划、看到就想买，是冲动消费。'],
+    ['Which is a common sign of impulse buying?',['Comparing prices before buying','Making a shopping list','Wanting to buy right after seeing an ad'],'Buying on the spot without a plan is impulse buying.']],
+
+  ['budget',0,['零用钱每月 RM300，用 50/30/20 法则（需要/想要/储蓄），储蓄是多少？',['RM60','RM90','RM150'],'RM300 × 20% = RM60。'],
+    ['Your allowance is RM300 a month. With the 50/30/20 rule (needs/wants/savings), how much goes to savings?',['RM60','RM90','RM150'],'RM300 × 20% = RM60.']],
+  ['budget',2,['同样 RM300，用 50/30/20 法则，"想要"的部分是多少？',['RM60','RM150','RM90'],'RM300 × 30% = RM90。'],
+    ['Same RM300 with the 50/30/20 rule. How much is for "wants"?',['RM60','RM150','RM90'],'RM300 × 30% = RM90.']],
+  ['budget',2,['发现这个月预算超支了，第一步应该做什么？',['向朋友借钱','不管它','检查记账，找出超支的项目'],'先找出原因，才知道怎么调整。'],
+    ['You went over budget this month. What should you do first?',['Borrow from friends','Ignore it','Check your records and find what you overspent on'],'Find the cause first, then you know what to adjust.']],
+  ['budget',1,['每周预算 RM70，前 4 天花了 RM43，剩下 3 天平均每天最多花多少？',['RM10','RM9','RM8'],'(RM70 − RM43) ÷ 3 = RM9。'],
+    ['Your weekly budget is RM70. You spent RM43 in the first 4 days. What is the most you can spend per day for the last 3 days?',['RM10','RM9','RM8'],'(RM70 − RM43) ÷ 3 = RM9.']],
+  ['budget',2,['收入 RM500，伙食 RM200、交通 RM80、手机 RM50、娱乐 RM70，还剩多少？',['RM50','RM150','RM100'],'RM500 − RM400 = RM100。'],
+    ['Income RM500. Food RM200, transport RM80, phone RM50, fun RM70. How much is left?',['RM50','RM150','RM100'],'RM500 − RM400 = RM100.']],
+  ['budget',1,['记账最主要的好处是什么？',['让钱自动变多','知道钱花去哪里','以后不用做预算'],'记账让你看清钱的去向。'],
+    ['What is the main benefit of tracking your spending?',['Your money grows by itself','You know where your money goes','You no longer need a budget'],'Tracking shows you where your money goes.']],
+  ['budget',0,['下列哪一项属于固定支出？',['每月手机月费','看电影','买零食'],'每月金额固定、一定要付的是固定支出。'],
+    ['Which is a fixed expense?',['Monthly phone bill','Watching a movie','Buying snacks'],'A fixed expense is the same every month and must be paid.']],
+  ['budget',1,['班级活动预算 RM400，30 人每人一件 RM12 的 T 恤，还剩多少？',['RM60','RM40','RM20'],'30 × RM12 = RM360，RM400 − RM360 = RM40。'],
+    ['The class event budget is RM400. 30 students each get a RM12 T-shirt. How much is left?',['RM60','RM40','RM20'],'30 × RM12 = RM360, RM400 − RM360 = RM40.']],
+
+  ['biz',2,['想在学校卖手工饼干，第一步最重要的是什么？',['先买昂贵设备','先大量生产','先了解同学喜欢什么、愿意付多少'],'先了解市场需求，再投入成本。'],
+    ['You want to sell homemade cookies at school. What matters most first?',['Buy expensive equipment','Make a large batch','Find out what classmates like and will pay'],'Learn what customers want before spending money.']],
+  ['biz',2,['做生意时，"成本"指的是什么？',['卖东西收到的钱','最后赚到的钱','制作或购买产品所花的钱'],'成本是为了做出产品而花的钱。'],
+    ['In business, what is "cost"?',['Money you receive from sales','Money you earn in the end','Money spent making or buying the product'],'Cost is what you spend to make the product.']],
+  ['biz',0,['利润怎么算？',['收入 − 成本','收入 + 成本','成本 − 收入'],'利润 = 收入 − 成本。'],
+    ['How do you calculate profit?',['Revenue − cost','Revenue + cost','Cost − revenue'],'Profit = revenue − cost.']],
+  ['biz',1,['顾客说你的产品太甜，你应该怎么做？',['忽略','记录意见并改进配方','和顾客争论'],'顾客意见是改进产品的机会。'],
+    ['A customer says your product is too sweet. What should you do?',['Ignore it','Note the feedback and improve the recipe','Argue with the customer'],'Customer feedback helps you improve.']],
+  ['biz',0,['定价低于成本，可能会怎样？',['卖得越多亏得越多','一定赚更多','没有影响'],'每卖一件都亏钱，卖越多亏越多。'],
+    ['If your price is below your cost, what happens?',['The more you sell, the more you lose','You will surely earn more','Nothing changes'],'You lose money on every sale.']],
+  ['biz',2,['什么是"目标顾客"？',['竞争对手','所有人','最可能购买你产品的人群'],'目标顾客是最可能买你产品的人。'],
+    ['What is a "target customer"?',['Your competitor','Everyone','The group most likely to buy your product'],'Target customers are the people most likely to buy.']],
+  ['biz',0,['正式开摊前，先小量试卖有什么好处？',['降低风险，先测试顾客反应','让成本变高','没有好处'],'小量试卖可以用较少成本测试市场。'],
+    ['Why do a small trial sale before opening a stall?',['Lower risk while testing customer response','It raises your costs','No benefit'],'A small trial tests the market at low cost.']],
+  ['biz',1,['对手卖同样的饮料 RM3，你卖 RM4，怎样吸引顾客？',['说对手坏话','提供更好的品质或特色','什么都不做'],'价格较高就要给顾客更多价值。'],
+    ['A rival sells the same drink for RM3. You sell it for RM4. How do you attract customers?',['Badmouth the rival','Offer better quality or something special','Do nothing'],'A higher price must come with more value.']],
+
+  ['profit',0,['杯子蛋糕成本 RM1.50，售价 RM3，卖了 40 个，利润多少？',['RM60','RM120','RM45'],'(RM3 − RM1.50) × 40 = RM60。'],
+    ['A cupcake costs RM1.50 to make and sells for RM3. You sell 40. What is the profit?',['RM60','RM120','RM45'],'(RM3 − RM1.50) × 40 = RM60.']],
+  ['profit',1,['进货花 RM200，全部卖出得 RM350，利润多少？',['RM550','RM150','RM350'],'RM350 − RM200 = RM150。'],
+    ['You buy stock for RM200 and sell it all for RM350. What is the profit?',['RM550','RM150','RM350'],'RM350 − RM200 = RM150.']],
+  ['profit',0,['手链材料 RM2 一条，售价 RM5，摊位费 RM30，至少卖几条才回本？',['10 条','6 条','15 条'],'每条赚 RM3，RM30 ÷ RM3 = 10 条。'],
+    ['Bracelet materials cost RM2 each, you sell at RM5, and the stall fee is RM30. How many must you sell to break even?',['10','6','15'],'Each earns RM3; RM30 ÷ RM3 = 10.']],
+  ['profit',1,['售价 RM10，成本 RM6，利润占售价的百分之几？',['60%','40%','4%'],'(RM10 − RM6) ÷ RM10 = 40%。'],
+    ['Price RM10, cost RM6. What percentage of the price is profit?',['60%','40%','4%'],'(RM10 − RM6) ÷ RM10 = 40%.']],
+  ['profit',2,['柠檬水成本 RM0.80 一杯，做了 60 杯，以 RM2 卖出 50 杯，其余倒掉。利润多少？',['RM48','RM60','RM52'],'收入 50 × RM2 = RM100，成本 60 × RM0.80 = RM48，利润 RM52。'],
+    ['Lemonade costs RM0.80 a cup. You made 60 cups, sold 50 at RM2 and threw away the rest. What is the profit?',['RM48','RM60','RM52'],'Revenue 50 × RM2 = RM100, cost 60 × RM0.80 = RM48, profit RM52.']],
+  ['profit',1,['收入 RM500，成本 RM620，结果是？',['赚 RM120','亏 RM120','打平'],'RM500 − RM620 = −RM120，亏本。'],
+    ['Revenue RM500, cost RM620. What is the result?',['Profit of RM120','Loss of RM120','Break even'],'RM500 − RM620 = −RM120, a loss.']],
+  ['profit',1,['成本 RM3，售价从 RM5 降到 RM4，每件利润怎样变化？',['不变','减少 RM1，等于少了一半','增加 RM1'],'从 RM2 变 RM1，少了一半。'],
+    ['Cost RM3. The price drops from RM5 to RM4. How does profit per item change?',['No change','Drops by RM1, which is half','Rises by RM1'],'From RM2 to RM1, half as much.']],
+  ['profit',2,['三天卖饮料收入 RM40、RM55、RM45，总成本 RM60，利润多少？',['RM140','RM200','RM80'],'RM140 − RM60 = RM80。'],
+    ['Drink sales over 3 days: RM40, RM55, RM45. Total cost RM60. What is the profit?',['RM140','RM200','RM80'],'RM140 − RM60 = RM80.']],
+
+  ['risk',2,['陌生人私讯："投资 RM100，一周变 RM500！"你应该？',['马上投资','先投一点试试','很可能是诈骗，不理会并告诉家人'],'保证高回报几乎都是诈骗。'],
+    ['A stranger messages you: "Invest RM100, get RM500 in a week!" What should you do?',['Invest now','Try a small amount first','Likely a scam; ignore it and tell your family'],'Guaranteed high returns are almost always scams.']],
+  ['risk',0,['"不要把鸡蛋放在同一个篮子里"是什么意思？',['分散风险','鸡蛋容易破','只投资一种东西'],'分散投资，避免一次全部损失。'],
+    ['What does "don\'t put all your eggs in one basket" mean?',['Spread your risk','Eggs break easily','Invest in only one thing'],'Spread it out so you don\'t lose everything at once.']],
+  ['risk',2,['一般来说，回报越高的投资？',['和风险无关','风险越低','风险越高'],'高回报通常伴随高风险。'],
+    ['Generally, an investment with higher returns has…',['No link to risk','Lower risk','Higher risk'],'Higher returns usually come with higher risk.']],
+  ['risk',1,['有人说你中奖了，要你的银行密码或 TAC 才能领奖，怎么办？',['给他','绝对不给，这是诈骗','只给一半'],'银行密码和 TAC 绝对不能给任何人。'],
+    ['Someone says you won a prize and asks for your bank password or TAC to claim it. What do you do?',['Give it','Never give it; this is a scam','Give only half of it'],'Never share your bank password or TAC with anyone.']],
+  ['risk',0,['借钱给朋友前，较好的做法是？',['只借自己承受得起的金额，并讲清楚还款时间','借出全部储蓄','什么都不讲清楚'],'借钱要量力而为，并说清楚条件。'],
+    ['Before lending money to a friend, what is a better approach?',['Lend only what you can afford and agree on when to repay','Lend all your savings','Agree on nothing'],'Lend within your means and be clear about terms.']],
+  ['risk',0,['在网上买二手手机，哪种做法较安全？',['当面验货后再付款','先全额转账给陌生卖家','看照片就买'],'验货后再付款能避免被骗。'],
+    ['Buying a used phone online, which is safer?',['Check the phone in person before paying','Transfer full payment to a stranger first','Buy based on photos only'],'Checking before paying protects you from scams.']],
+  ['risk',1,['手机保险或保修的作用是什么？',['让手机不会坏','手机坏了时减少损失','完全是浪费钱'],'保险是转移风险、减少损失。'],
+    ['What does phone insurance or a warranty do?',['Stops the phone from breaking','Reduces your loss if it breaks','Wastes money'],'Insurance reduces your loss when something goes wrong.']],
+  ['risk',1,['朋友推荐一个计划：先付入会费，再靠拉人加入赚佣金。这是？',['稳赚不赔','很可能是金字塔骗局，要小心','应该马上拉家人加入'],'靠拉人头赚钱是典型的金字塔骗局。'],
+    ['A friend recommends a plan: pay a joining fee, then earn by recruiting people. This is…',['A sure win','Likely a pyramid scheme; be careful','Something to get your family into now'],'Earning by recruiting people is a classic pyramid scheme.']],
+
+  ['solve',2,['月底前钱不够买朋友的生日礼物，最好怎么做？',['向很多人借钱','偷拿家人的钱','自制礼物或减少其他开销'],'在能力范围内解决，不借钱也不拿别人的钱。'],
+    ['Not enough money left this month for a friend\'s birthday gift. Best option?',['Borrow from many people','Take money from family without asking','Make a gift or cut other spending'],'Solve it within your means, without borrowing or taking.']],
+  ['solve',0,['手机屏幕坏了，修理 RM150，新手机 RM900，其他功能都正常。怎么做较好？',['修理更划算','一定要买新的','以后不用手机'],'修理费远低于新机，修理更划算。'],
+    ['Your phone screen cracked. Repair is RM150, a new phone RM900, and everything else works. Better choice?',['Repair is better value','Must buy a new one','Stop using a phone'],'Repair costs far less than a new phone.']],
+  ['solve',1,['想买 RM240 的游戏机，每周零用钱 RM40，每周花 RM25，要几周才存够？',['6 周','16 周','10 周'],'每周存 RM15，RM240 ÷ RM15 = 16 周。'],
+    ['You want a RM240 game console. You get RM40 a week and spend RM25. How many weeks to save enough?',['6 weeks','16 weeks','10 weeks'],'You save RM15 a week; RM240 ÷ RM15 = 16 weeks.']],
+  ['solve',1,['发现这个月零食花太多，有效的方法是？',['不理它','设定每周零食上限并记账','改用家人的钱买'],'设上限加记账，才能控制开销。'],
+    ['You spent too much on snacks this month. What works?',['Ignore it','Set a weekly snack limit and track it','Use your family\'s money instead'],'A limit plus tracking keeps spending in check.']],
+  ['solve',1,['摊位的饮料卖不完，明天就会坏，收摊前怎么做？',['全部倒掉','打折卖出，减少损失','涨价'],'打折卖出至少能回收部分成本。'],
+    ['Your stall\'s drinks won\'t sell out and will spoil tomorrow. Before closing?',['Throw them all away','Sell them at a discount to cut losses','Raise the price'],'Selling at a discount recovers some of the cost.']],
+  ['solve',0,['两份兼职，哪份赚得多？',['固定 RM45','每小时 RM8，做 5 小时','一样多'],'RM8 × 5 = RM40，少于 RM45。'],
+    ['Two part-time jobs. Which pays more?',['Fixed RM45','RM8 an hour for 5 hours','The same'],'RM8 × 5 = RM40, less than RM45.']],
+  ['solve',2,['4 人平分披萨 RM46 和饮料 RM10，每人付多少？',['RM12','RM16','RM14'],'(RM46 + RM10) ÷ 4 = RM14。'],
+    ['Four friends split a RM46 pizza and RM10 of drinks. How much does each pay?',['RM12','RM16','RM14'],'(RM46 + RM10) ÷ 4 = RM14.']],
+  ['solve',1,['存钱去旅行的目标太大，存不下去，怎么办？',['放弃','拆成每周的小目标','借钱去'],'把大目标拆小，更容易坚持。'],
+    ['Your travel savings goal feels too big to reach. What should you do?',['Give up','Break it into weekly mini goals','Borrow money to go'],'Small goals are easier to keep.']],
+];
+const BANK = RAW.map(([c, a, zh, en]) => ({ c, a, zh: { q: zh[0], o: zh[1], e: zh[2] }, en: { q: en[0], o: en[1], e: en[2] } }));
+
+// 6 个角色：只有外观、招式名和台词不同，血量和伤害完全一样。
+const CHARS = [
+  { main:'#2f8cf0', dark:'#16509a', accent:'#7ff0ff', hair:0,
+    zh:{ name:'阿财',   move:'储蓄冲拳', quote:'存下来的才是自己的！' }, en:{ name:'Ah Chye',      move:'Savings Strike',  quote:'What you save is yours!' } },
+  { main:'#e0508f', dark:'#8f2457', accent:'#ffd1e6', hair:3,
+    zh:{ name:'小钱',   move:'折扣旋风', quote:'货比三家再出手！' },     en:{ name:'Penny',        move:'Discount Twister', quote:'Compare before you buy!' } },
+  { main:'#e8a21c', dark:'#8a5a08', accent:'#fff0a8', hair:2,
+    zh:{ name:'林老板', move:'利润重拳', quote:'成本我算得清清楚楚！' }, en:{ name:'Boss Lim',     move:'Profit Punch',     quote:'I know every cost!' } },
+  { main:'#8a5cf0', dark:'#4a2a9a', accent:'#d9c7ff', hair:1,
+    zh:{ name:'预算姐', move:'预算连环踢', quote:'每一块钱都有位置！' }, en:{ name:'Budget Queen', move:'Budget Barrage',   quote:'Every ringgit has a job!' } },
+  { main:'#2fbf8a', dark:'#127552', accent:'#b6ffe0', hair:4,
+    zh:{ name:'防骗侠', move:'防骗盾击', quote:'天下没有白吃的午餐！' }, en:{ name:'Scam Buster',  move:'Scam Shield',      quote:'No free lunch!' } },
+  { main:'#ee6a3a', dark:'#9a3512', accent:'#ffd2b8', hair:5,
+    zh:{ name:'创业仔', move:'创业冲刺', quote:'先试卖，再扩大！' },     en:{ name:'Startup Kid',  move:'Startup Rush',     quote:'Test small, then scale!' } },
+];
+
+const T = {
+  zh: {
+    title:'理财对战', sub:'MONEY BATTLE', langBtn:'EN',
+    modeLocal:'同屏对战', modeLocalSub:'一个屏幕，两队各用一边', modeOnline:'联机对战', modeOnlineSub:'两台设备，输入名字和房间密码',
+    joinTitle:'进入房间', yourName:'你的名字', roomPass:'房间密码（两人输入一样的）', namePh:'例如：小明', roomPh:'例如：abc123',
+    joinBtn:'进入房间', back:'返回', joinNeed:'请填写名字和房间密码', joinConnecting:'连线中…', joinFail:'连不上服务器，请检查网络和 Supabase 设置',
+    joinFull:'这个房间已经有 2 个人了', oppLeftMsg:'对手离开了房间',
+    hintOff:'目前还没有填 Supabase 设置，所以只能在同一个浏览器的两个分页里测试联机。', hintOn:'房间密码只是房间的名字，知道的人都能进来。',
+    selTitle:'选择角色', room:'房间', howto:'答对就攻击对手', p1:'P1', p2:'P2', waitOpp:'等待对手加入…',
+    ready:'确认', unready:'已确认 ✓ 点此取消', waitBtn:'等待对手…', oppReady:'对手已确认 ✓', oppPicking:'对手选择中…', move:'招式',
+    lock:'锁定答案', thinking:'作答中…', correct:'答对！', wrong:'答错', timeout:'时间到', done:'已完成全部题目！',
+    progress:(a,b)=>`第 ${a} / ${b} 题`,
+    win:t=>`${t}获胜！`, draw:'平手！', rematch:'再战一局（重新选角）', toMenu:'回主选单', resume:'继续', restart:'重开本局', confirm:'再按一次确认',
+    paused:'已暂停', pausedBy:n=>`${n} 暂停了游戏`, pausedLocal:'计时已停止，按继续回到战斗。',
+    netLost:'对手断线了', netLostSub:'正在等对手重新连上…', oppLeft:'对手离开了', oppLeftSub:'这场对战无法继续。',
+    feedbackStatus:r=>r==='correct'?'答对！攻击成功！':r==='wrong'?'答错了！':'时间到！',
+    feedback:(r,l,e)=>(r==='correct'?'答对了！':r==='wrong'?'答错了。':'时间到！')+`正确答案：${l}。${e}`,
+  },
+  en: {
+    title:'Money Battle', sub:'理财对战', langBtn:'中文',
+    modeLocal:'Same-screen duel', modeLocalSub:'One screen, one side each', modeOnline:'Online duel', modeOnlineSub:'Two devices, name and room password',
+    joinTitle:'Join a room', yourName:'Your name', roomPass:'Room password (same for both players)', namePh:'e.g. Alex', roomPh:'e.g. abc123',
+    joinBtn:'Join room', back:'Back', joinNeed:'Enter your name and a room password', joinConnecting:'Connecting…', joinFail:'Could not connect. Check your network and Supabase settings.',
+    joinFull:'This room already has 2 players', oppLeftMsg:'Your opponent left the room',
+    hintOff:'Supabase is not set up yet, so online play only works between two tabs of the same browser.', hintOn:'The room password is just the room name. Anyone who knows it can join.',
+    selTitle:'Choose your fighter', room:'Room', howto:'A correct answer attacks', p1:'P1', p2:'P2', waitOpp:'Waiting for opponent…',
+    ready:'Confirm', unready:'Confirmed ✓ tap to cancel', waitBtn:'Waiting…', oppReady:'Opponent is ready ✓', oppPicking:'Opponent is choosing…', move:'Move',
+    lock:'Lock answer', thinking:'Your turn…', correct:'Correct!', wrong:'Wrong', timeout:'Time up', done:'All questions completed!',
+    progress:(a,b)=>`Question ${a} / ${b}`,
+    win:t=>`${t} wins!`, draw:'Draw!', rematch:'Rematch (choose again)', toMenu:'Main menu', resume:'Resume', restart:'Restart', confirm:'Tap again to confirm',
+    paused:'Paused', pausedBy:n=>`${n} paused the game`, pausedLocal:'The clocks are stopped. Press resume to go back to the fight.',
+    netLost:'Opponent disconnected', netLostSub:'Waiting for your opponent to reconnect…', oppLeft:'Opponent left', oppLeftSub:'This match cannot continue.',
+    feedbackStatus:r=>r==='correct'?'Correct! Attack successful.':r==='wrong'?'Wrong!':'Time up!',
+    feedback:(r,l,e)=>(r==='correct'?'Correct! ':r==='wrong'?'Wrong. ':'Time up! ')+`Answer: ${l}. ${e}`,
+  },
+};
+
+const TEAMS = ['L','R'], LETTER = ['A','B','C'];
+const other = t => t === 'L' ? 'R' : 'L';
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+const fighter = t => $('#f-' + t), stage = () => $('#stage');
+const makeTeam = () => ({ index:0, selected:null, status:'active', result:null, deadline:0, remaining:CONFIG.TIME, advanceAt:0, token:0, answered:0 });
+const S = {
+  screen:'menu', lang:'zh', online:false, me:null, id:Math.random().toString(36).slice(2,10), name:'', room:'', joinedAt:0, joinMsg:'',
+  peers:{}, pick:{ L:{ c:0, ready:false }, R:{ c:1, ready:false } }, names:{ L:'P1', R:'P2' }, chars:{ L:0, R:1 },
+  starting:false, countdown:0, cdTimer:null, helloTimer:null,
+  phase:'idle', order:[], hp:{ L:CONFIG.HP, R:CONFIG.HP }, teams:{ L:makeTeam(), R:makeTeam() }, winner:null, resultReady:false,
+  paused:null, pausedBy:'', pausedAt:0, pausedAnims:[], tickTimer:null, fxTimers:[], finishTimer:null,
+};
+const mine = t => !S.online || t === S.me;
+const armedAt = {};
+const isArmed = k => Date.now() - (armedAt[k] || 0) < 3000;
+function armed(k) { if (isArmed(k)) { armedAt[k] = 0; return true; } armedAt[k] = Date.now(); setTimeout(render, 3100); render(); return false; }
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+const newOrder = () => shuffle(BANK.map((_, i) => i)).slice(0, Math.min(CONFIG.ROUNDS, BANK.length));
+function getQuestion(t) { const tm = S.teams[t]; return tm.index < S.order.length ? BANK[S.order[tm.index]] : null; }
+function go(screen) { S.screen = screen; render(); }
+
+// ---------- 联机：传输层（Supabase 广播频道；没设置时用同浏览器的 BroadcastChannel） ----------
+let wire = null;
+function loadScript(src) {
+  if (window.supabase) return Promise.resolve();
+  return new Promise((ok, fail) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => fail(new Error('script')); document.head.appendChild(s); });
+}
+async function wireOpen(room, onMsg) {
+  const name = 'mb:' + room;
+  if (ONLINE.SUPABASE_URL && ONLINE.SUPABASE_KEY) {
+    await loadScript(ONLINE.LIB);
+    const sb = window.supabase.createClient(ONLINE.SUPABASE_URL, ONLINE.SUPABASE_KEY);
+    const ch = sb.channel(name, { config: { broadcast: { self: false } } });
+    ch.on('broadcast', { event:'m' }, ({ payload }) => onMsg(payload));
+    await new Promise((ok, fail) => {
+      const to = setTimeout(() => fail(new Error('timeout')), 8000);
+      ch.subscribe(st => { if (st === 'SUBSCRIBED') { clearTimeout(to); ok(); } else if (st === 'CHANNEL_ERROR' || st === 'TIMED_OUT') { clearTimeout(to); fail(new Error(st)); } });
+    });
+    wire = { send: m => ch.send({ type:'broadcast', event:'m', payload:m }), close: () => sb.removeChannel(ch) };
+  } else {
+    const bc = new BroadcastChannel(name);
+    bc.onmessage = e => onMsg(e.data);
+    wire = { send: m => bc.postMessage(m), close: () => bc.close() };
+  }
+}
+const netSend = m => { if (wire) wire.send({ ...m, id:S.id }); };
+const sendHello = () => { const p = S.pick[S.me || 'L']; netSend({ t:'hello', name:S.name, ts:S.joinedAt, c:p.c, ready:p.ready }); };
+
+function roster() {
+  const now = Date.now(), list = [{ id:S.id, name:S.name, ts:S.joinedAt, me:true }];
+  for (const [id, p] of Object.entries(S.peers)) if (now - p.seen < CONFIG.PEER_TTL) list.push({ id, ...p });
+  return list.sort((a, b) => a.ts - b.ts || (a.id < b.id ? -1 : 1));
+}
+function oppPeer() { const r = roster(), i = r.findIndex(x => x.me); return r[i === 0 ? 1 : 0]?.me ? undefined : r[i === 0 ? 1 : 0]; }
+// 在线时对手的选择来自对方发来的 hello
+function pickOf(t) {
+  if (!S.online || t === S.me) return S.pick[t];
+  const o = oppPeer(); return o ? { c:o.c ?? 0, ready:!!o.ready } : null;
+}
+const canControl = t => !S.online || t === S.me;
+
+function updateRoles() {
+  if (!S.online || S.phase !== 'idle') return;
+  const r = roster(), i = r.findIndex(x => x.me);
+  if (i >= 2) return leaveWith('joinFull');
+  const me = i === 0 ? 'L' : 'R';
+  if (S.me !== me) { if (S.me) S.pick[me] = S.pick[S.me]; S.me = me; }
+  const o = r[i === 0 ? 1 : 0];
+  S.names[me] = S.name; S.names[other(me)] = o && !o.me ? o.name : '';
+}
+
+async function joinRoom() {
+  const name = $('#nameIn').value.trim().slice(0, 12), room = $('#roomIn').value.trim().slice(0, 24);
+  if (!name || !room) { S.joinMsg = 'joinNeed'; return render(); }
+  try { localStorage.setItem('mb-name', name); } catch (e) {}
+  S.joinMsg = 'joinConnecting'; render();
+  try { await wireOpen(room, onNet); } catch (e) { wire = null; S.joinMsg = 'joinFail'; return render(); }
+  Object.assign(S, { online:true, name, room, joinedAt:Date.now(), peers:{}, me:'L', joinMsg:'' });
+  S.pick = { L:{ c:0, ready:false }, R:{ c:1, ready:false } };
+  S.names = { L:name, R:'' };
+  sendHello();
+  S.helloTimer = setInterval(() => { sendHello(); updateRoles(); if (S.screen === 'select') render(); }, 1500);
+  go('select');
+}
+function leaveRoom() {
+  if (wire) { netSend({ t:'leave' }); wire.close(); wire = null; }
+  clearInterval(S.helloTimer); S.helloTimer = null; S.peers = {}; S.online = false; S.me = null;
+}
+function leaveWith(msgKey) { toMenu(); S.joinMsg = msgKey; go('join'); }
+
+function onNet(m) {
+  if (!m || m.id === S.id || !S.online) return;
+  if (m.t === 'hello') {
+    const isNew = !S.peers[m.id];
+    S.peers[m.id] = { name:m.name, ts:m.ts, c:m.c, ready:m.ready, seen:Date.now() };
+    if (isNew) sendHello();
+    updateRoles();
+    if (S.screen === 'select') { render(); maybeStart(); }
+    return;
+  }
+  if (m.t === 'leave') {
+    const wasOpp = oppPeer()?.id === m.id;
+    delete S.peers[m.id];
+    if (!wasOpp) return;
+    if (S.phase === 'playing') pauseGame('left');
+    else if (S.screen === 'select') { S.starting = false; clearTimeout(S.cdTimer); updateRoles(); render(); }
+    return;
+  }
+  const o = oppPeer();
+  if (!o || m.id !== o.id) return;
+  S.peers[m.id].seen = Date.now();
+  if (m.t === 'go' && S.screen === 'select' && !S.starting && S.me === 'R') beginCountdown(m);
+  else if (m.t === 'res') onRes(m);
+  else if (m.t === 'pause') pauseGame('user', o.name);
+  else if (m.t === 'resume' && S.paused === 'user') resumeGame();
+  else if (m.t === 'over') onOver(m);
+}
+
+// ---------- 选角 ----------
+function pick(t, c) { const p = pickOf(t); if (!canControl(t) || !p || p.ready || S.starting) return; S.pick[t].c = c; if (S.online) sendHello(); render(); }
+function ready(t) {
+  const p = pickOf(t); if (!canControl(t) || !p || S.starting) return;
+  if (S.online && !oppPeer()) return;
+  S.pick[t].ready = !S.pick[t].ready;
+  if (S.online) sendHello();
+  render(); maybeStart();
+}
+function maybeStart() {
+  if (S.starting || S.screen !== 'select') return;
+  const a = pickOf('L'), b = pickOf('R');
+  if (!a || !b || !a.ready || !b.ready) return;
+  if (S.online && S.me !== 'L') return;           // 联机时由 P1 的设备发出开战
+  const m = { t:'go', order:newOrder(), c:[a.c, b.c], n:[S.names.L, S.names.R] };
+  if (S.online) netSend(m);
+  beginCountdown(m);
+}
+function beginCountdown(m) {
+  S.starting = true; S.order = m.order; S.chars = { L:m.c[0], R:m.c[1] };
+  if (S.online) S.names = { L:m.n[0], R:m.n[1] };
+  S.countdown = CONFIG.COUNTDOWN; render();
+  const step = () => { S.countdown--; render(); if (S.countdown < 0) { S.starting = false; startFight(); } else S.cdTimer = setTimeout(step, S.countdown === 0 ? 600 : 1000); };
+  S.cdTimer = setTimeout(step, 1000);
+}
+
+// ---------- 战斗规则 ----------
+function startFight() {
+  stopClock(); clearTimeout(S.finishTimer); clearEffects();
+  for (const t of TEAMS) S.pick[t].ready = false;           // 回到选角时要重新确认
+  if (S.online) sendHello();
+  S.hp = { L:CONFIG.HP, R:CONFIG.HP }; S.teams = { L:makeTeam(), R:makeTeam() };
+  const now = Date.now(); TEAMS.forEach(t => { S.teams[t].deadline = now + CONFIG.TIME * 1000; });
+  Object.assign(S, { phase:'playing', winner:null, resultReady:false, paused:null });
+  mountFighters();
+  S.tickTimer = setInterval(tick, 100);
+  go('fight'); announce('FIGHT!', '');
+}
+function stopClock() { clearInterval(S.tickTimer); S.tickTimer = null; }
+function later(ms, fn) { const id = setTimeout(fn, ms); S.fxTimers.push(id); return id; }
+
+function tick() {
+  if (S.phase !== 'playing') return stopClock();
+  if (S.online) { if (!oppPeer()) pauseGame('net'); else if (S.paused === 'net') { if (S.was) { S.was = null; S.paused = 'user'; render(); } else resumeGame(); } }
+  if (S.paused) return;
+  const now = Date.now();
+  for (const t of TEAMS) {
+    const team = S.teams[t];
+    if (!mine(t)) { if (team.result && now >= team.advanceAt) { team.result = null; renderTeam(t); } continue; }
+    if (team.status === 'active') { team.remaining = Math.max(0, Math.ceil((team.deadline - now) / 1000)); if (team.remaining === 0) resolve(t, 'timeout'); }
+    else if (team.status === 'feedback' && now >= team.advanceAt) advanceTeam(t);
+  }
+  renderTimers();
+}
+function choose(t, i) {
+  if (S.phase !== 'playing' || S.paused || !mine(t)) return;
+  const team = S.teams[t]; if (team.status !== 'active' || i < 0 || i > 2) return;
+  team.selected = i; renderTeam(t);
+}
+function lock(t) {
+  if (S.phase !== 'playing' || S.paused || !mine(t)) return;
+  const team = S.teams[t]; if (team.status !== 'active' || team.selected === null) return;
+  const q = getQuestion(t); if (!q) return;
+  resolve(t, team.selected === q.a ? 'correct' : 'wrong');
+}
+function resolve(t, result) {
+  if (S.phase !== 'playing') return;
+  const team = S.teams[t]; if (team.status !== 'active' || !getQuestion(t)) return;
+  Object.assign(team, { status:'feedback', result, remaining:0, advanceAt:Date.now() + CONFIG.FEEDBACK_MS, answered:team.index + 1 }); team.token++;
+  if (S.online) netSend({ t:'res', qi:team.index, result });
+  applyResult(t, result);
+}
+// 本机答题和收到对手的答题共用：答对就攻击对方
+function applyResult(t, result) {
+  if (result === 'correct') {
+    const o = other(t); S.hp[o] = Math.max(0, S.hp[o] - CONFIG.DMG);
+    attackVisual(t, o, S.hp[o] === 0); renderHP();
+    if (S.hp[o] === 0) { finishGame('ko', t); return render(); }
+  } else missVisual(t, result);
+  render();
+}
+function onRes(m) {
+  if (S.phase !== 'playing') return;
+  const t = other(S.me), team = S.teams[t];
+  Object.assign(team, { answered:Math.max(team.answered, m.qi + 1), result:m.result, advanceAt:Date.now() + CONFIG.FEEDBACK_MS }); team.token++;
+  applyResult(t, m.result); checkDone();
+}
+function advanceTeam(t) {
+  const team = S.teams[t]; if (team.status !== 'feedback') return;
+  team.index++; team.selected = null; team.result = null;
+  if (team.index >= S.order.length) { team.status = 'done'; team.remaining = 0; }
+  else { team.status = 'active'; team.deadline = Date.now() + CONFIG.TIME * 1000; team.remaining = CONFIG.TIME; }
+  render(); checkDone();
+}
+function checkDone() {
+  if (S.phase === 'playing' && TEAMS.every(t => mine(t) ? S.teams[t].status === 'done' : S.teams[t].answered >= S.order.length)) finishGame('completed');
+}
+function finishGame(reason, w) {
+  if (S.phase === 'over') return;
+  S.phase = 'over'; S.paused = null; stopClock();
+  S.winner = w !== undefined ? w : S.hp.L === S.hp.R ? null : S.hp.L > S.hp.R ? 'L' : 'R';
+  if (S.online && S.me === 'L') netSend({ t:'over', w:S.winner, reason });   // 同时 K.O. 时以 P1 的判定为准
+  S.resultReady = false;
+  clearTimeout(S.finishTimer);
+  S.finishTimer = setTimeout(() => {
+    endPoses(); render();
+    S.finishTimer = setTimeout(() => { S.resultReady = true; render(); }, reason === 'ko' ? 1200 : 900);
+  }, reason === 'ko' ? 1050 : 250);
+  render();
+}
+function endPoses() { const w = S.winner; if (w) { pose(w, 'win'); pose(other(w), S.hp[other(w)] === 0 ? 'ko' : 'miss'); } }
+function onOver(m) {
+  if (S.phase === 'playing') return finishGame(m.reason, m.w);
+  if (S.phase === 'over' && S.winner !== m.w) {
+    S.winner = m.w;
+    if (m.w && m.reason === 'ko') { S.hp[other(m.w)] = 0; S.hp[m.w] = Math.max(S.hp[m.w], CONFIG.DMG); renderHP(); }
+    endPoses(); render();
+  }
+}
+
+// ---------- 暂停 ----------
+function pauseGame(reason, by) {
+  if (S.phase !== 'playing') return;
+  if (S.paused) { if (reason !== 'user' && S.paused !== 'left' && S.paused !== reason) { if (S.paused === 'user') S.was = 'user'; S.paused = reason; render(); } return; }  // 对手离开/断线优先于普通暂停
+  S.was = null; S.paused = reason; S.pausedBy = by || ''; S.pausedAt = Date.now();
+  S.pausedAnims = document.getAnimations().filter(a => a.playState === 'running'); S.pausedAnims.forEach(a => a.pause());
+  render();
+}
+function resumeGame() {
+  if (!S.paused) return;
+  const d = Date.now() - S.pausedAt;
+  for (const t of TEAMS) { S.teams[t].deadline += d; S.teams[t].advanceAt += d; }
+  S.paused = null; S.pausedAnims.forEach(a => { if (a.playState === 'paused') a.play(); }); S.pausedAnims = [];
+  render();
+}
+
+// ---------- 离开 / 重来 ----------
+function resetBoard() {
+  stopClock(); clearTimeout(S.finishTimer); clearTimeout(S.cdTimer); clearEffects();
+  Object.assign(S, { phase:'idle', starting:false, paused:null, winner:null, resultReady:false });
+}
+function toMenu() { resetBoard(); leaveRoom(); S.joinMsg = ''; S.names = { L:'P1', R:'P2' }; go('menu'); }
+function toSelect() {
+  resetBoard(); for (const t of TEAMS) S.pick[t].ready = false;
+  if (S.online) { sendHello(); updateRoles(); }
+  go('select');
+}
+function restartLocal() { stopClock(); clearTimeout(S.finishTimer); S.order = newOrder(); startFight(); }
+
+// ---------- 格斗动画 ----------
+function pose(t, p) { fighter(t).dataset.pose = p; }
+function point(t, fy) { const s = stage().getBoundingClientRect(), r = fighter(t).getBoundingClientRect(); return { x:r.left - s.left + r.width / 2, y:r.top - s.top + r.height * fy, w:r.width, h:r.height }; }
+function shake(px) { stage().animate([0, 1, 2, 3, 4, 5].map(i => ({ transform:i === 5 ? 'none' : `translate(${(i % 2 ? -1 : 1) * px}px,${(i % 3 - 1) * px * .6}px)` })), { duration:240, easing:'linear' }); }
+function fx(cls, x, y, content, ms) {
+  const n = document.createElement('div'); n.className = 'fx ' + cls;
+  if (x !== null) { n.style.left = x + 'px'; n.style.top = y + 'px'; }
+  if (content) n.innerHTML = content;
+  stage().appendChild(n); later(ms, () => n.remove()); return n;
+}
+function announce(content, cls) { fx('announce ' + (cls || ''), null, null, content, cls ? 1700 : 900); }
+function clearEffects() {
+  S.fxTimers.forEach(clearTimeout); S.fxTimers = [];
+  $$('.fx').forEach(n => n.remove());
+  for (const t of TEAMS) { const f = fighter(t); f.getAnimations().forEach(a => a.cancel()); f.dataset.pose = 'guard'; }
+  stage().getAnimations().forEach(a => a.cancel());
+}
+function attackVisual(from, to, ko) {
+  const b = point(to, .38), dir = from === 'L' ? 1 : -1;
+  pose(from, Math.random() < .5 ? 'jab' : 'kick'); pose(to, ko ? 'launch' : 'hurt');
+  fx('spark big', b.x - dir * b.w * .18, b.y, '', 520);
+  fx('num', b.x + dir * b.w * .25, b.y - b.h * .08, '−' + CONFIG.DMG, 900);
+  fx('combo ' + from, null, null, `<b>${CHARS[S.chars[from]][S.lang].move}!</b>`, 850);
+  shake(ko ? 13 : 7);
+  const ta = S.teams[from].token, tb = S.teams[to].token;
+  later(650, () => {
+    if (S.phase === 'over' && ko) { pose(to, 'ko'); announce('K.O.', 'ko'); }
+    else { if (S.teams[from].token === ta) pose(from, 'guard'); if (S.teams[to].token === tb) pose(to, 'guard'); }
+  });
+}
+function missVisual(t, kind) {
+  const p = point(t, .14); pose(t, 'miss');
+  fx('tag', p.x, p.y, kind === 'wrong' ? 'MISS' : 'TIME UP', 950);
+  const token = S.teams[t].token;
+  later(700, () => { if (S.teams[t].token === token && S.phase === 'playing') pose(t, 'guard'); });
+}
+
+function hairSVG(c) {
+  const { dark, accent } = c;
+  return [
+    [`<path class="tails" d="M66 34 q-22 2 -38 14 M66 37 q-18 10 -28 26" stroke="${accent}" stroke-width="5" fill="none" stroke-linecap="round"/>`, ''],
+    [`<path d="M62 24 L64 4 L74 16 L82 -2 L92 15 L102 2 L106 24 Z" fill="${dark}"/>`, ''],
+    ['', `<path d="M62 28 Q62 6 84 6 Q106 6 106 28 Z" fill="${accent}"/><rect x="96" y="22" width="26" height="7" rx="3.5" fill="${accent}"/>`],
+    [`<circle cx="66" cy="14" r="10" fill="${dark}"/><circle cx="104" cy="14" r="10" fill="${dark}"/>`, `<path d="M64 26 Q84 8 106 26 L106 20 Q84 4 64 20 Z" fill="${dark}"/>`],
+    ['', `<path d="M72 18 L76 -4 L84 12 L90 -6 L98 12 L102 0 L104 18 Z" fill="${accent}"/>`],
+    ['', `<line x1="84" y1="16" x2="84" y2="4" stroke="${dark}" stroke-width="4"/><circle cx="84" cy="2" r="6" fill="#ffc83d"/>`],
+  ][c.hair];
+}
+function fighterSVG(c, flip, view) {
+  const { main, dark, accent } = c, [pre, post] = hairSVG(c);
+  return `<svg viewBox="${view || '0 0 160 200'}" preserveAspectRatio="xMidYMax meet" aria-hidden="true"><g${flip ? ' transform="translate(160 0) scale(-1 1)"' : ''}>
+  <ellipse cx="82" cy="196" rx="46" ry="5" fill="#000" opacity=".4"/>
+  <g class="bob"><g class="part rig" style="transform-origin:82px 196px">
+    <g class="part armB" style="transform-origin:68px 72px"><rect x="66" y="65" width="42" height="14" rx="7" fill="${dark}"/><circle cx="112" cy="72" r="10" fill="${dark}" stroke="#0b0a1f" stroke-width="2"/></g>
+    <g class="part legB" style="transform-origin:72px 124px"><rect x="63" y="120" width="18" height="66" rx="9" fill="${dark}"/><rect x="62" y="183" width="30" height="11" rx="5" fill="#14122a"/></g>
+    <g class="part legF" style="transform-origin:94px 124px"><rect x="85" y="120" width="18" height="66" rx="9" fill="${main}"/><rect x="85" y="148" width="18" height="9" fill="${dark}"/><rect x="84" y="183" width="30" height="11" rx="5" fill="#14122a"/></g>
+    <g class="part torso" style="transform-origin:84px 124px"><path d="M58 62 Q84 52 110 62 L104 126 L64 126 Z" fill="${main}"/><path d="M84 60 L84 112" stroke="${dark}" stroke-width="3" opacity=".5"/><rect x="62" y="112" width="44" height="12" rx="4" fill="#14122a"/><rect x="80" y="113" width="10" height="10" rx="2" fill="${accent}"/><circle cx="94" cy="86" r="11" fill="#ffc83d" stroke="#c98a00" stroke-width="3"/><circle cx="94" cy="86" r="5" fill="none" stroke="#c98a00" stroke-width="2"/><ellipse cx="62" cy="66" rx="11" ry="8" fill="${dark}"/></g>
+    <g class="part head" style="transform-origin:84px 58px">${pre}<rect x="64" y="16" width="42" height="42" rx="14" fill="${main}"/><rect x="64" y="28" width="42" height="8" fill="${accent}"/><rect x="84" y="40" width="26" height="10" rx="5" fill="#0b0a1f"/><rect x="93" y="42.5" width="14" height="5" rx="2.5" fill="#bff6ff"/>${post}</g>
+    <g class="part armF" style="transform-origin:104px 72px"><ellipse cx="104" cy="66" rx="13" ry="9" fill="${accent}"/><rect x="104" y="65" width="42" height="14" rx="7" fill="${main}"/><circle cx="148" cy="72" r="12" fill="${accent}" stroke="${dark}" stroke-width="3"/></g>
+  </g></g></g></svg>`;
+}
+function mountFighters() {
+  for (const t of TEAMS) {
+    const f = fighter(t); f.querySelector('svg')?.remove();
+    f.insertAdjacentHTML('beforeend', fighterSVG(CHARS[S.chars[t]], t === 'R'));
+    f.classList.toggle('alt', t === 'R' && S.chars.R === S.chars.L);
+  }
+}
+
+// ---------- 画面 ----------
+function renderTimers() {
+  for (const t of TEAMS) {
+    const el = $('#timer-' + t), team = S.teams[t];
+    if (S.phase === 'idle') { el.textContent = CONFIG.TIME; el.className = 'teamTimer'; continue; }
+    if (!mine(t)) { el.textContent = `${Math.min(team.answered, S.order.length)}/${S.order.length}`; el.className = 'teamTimer paused'; continue; }
+    if (team.status === 'active') { el.textContent = team.remaining; el.className = 'teamTimer' + (team.remaining <= 5 ? ' low' : ''); }
+    else { el.textContent = team.status === 'done' ? 'DONE' : team.result === 'correct' ? '✓' : team.result === 'wrong' ? '×' : '—'; el.className = 'teamTimer paused'; }
+  }
+}
+function renderHP() {
+  for (const t of TEAMS) {
+    const box = $('.hpbox.' + t), hp = S.hp[t];
+    box.querySelectorAll('.hpbar i').forEach(i => i.style.transform = `scaleX(${hp / CONFIG.HP})`);
+    box.querySelector('.hpnum').textContent = hp + ' / ' + CONFIG.HP;
+  }
+}
+function hudName(t) { return (t === 'L' ? 'P1 ' : 'P2 ') + (S.online ? S.names[t] : CHARS[S.chars[t]][S.lang].name); }
+function renderTeam(t) {
+  const L = T[S.lang], team = S.teams[t], pad = $('#pad-' + t), bubble = fighter(t).querySelector('.bubble');
+  pad.hidden = S.screen !== 'fight' || !mine(t);
+  if (!mine(t)) { bubble.className = 'bubble ' + (team.result || ''); bubble.textContent = team.result ? L[team.result] : S.phase === 'playing' ? L.thinking : ''; return; }
+  const q = getQuestion(t);
+  pad.classList.toggle('done', team.status === 'done');
+  pad.querySelector('.progress').textContent = L.progress(Math.min(team.index + 1, S.order.length), S.order.length);
+  const feedback = pad.querySelector('.feedback'), opts = pad.querySelector('.opts'), lockBtn = pad.querySelector('.lock'), qEl = pad.querySelector('.q');
+  bubble.className = 'bubble ' + (team.result || '');
+  bubble.textContent = team.status === 'active' ? (S.phase === 'over' ? '' : L.thinking) : team.status === 'feedback' ? L[team.result] : team.status === 'done' ? L.done : '';
+  if (!q) { qEl.textContent = L.done; opts.hidden = true; lockBtn.hidden = true; feedback.textContent = ''; pad.querySelector('.cat').textContent = ''; return; }
+  const text = q[S.lang], rival = S.teams[other(t)], playing = S.phase === 'playing' && !S.paused;
+  // 对手还没答这一题时，不亮出选项对错，否则另一队看一眼就知道答案
+  const revealOK = team.status === 'feedback' && rival.answered > team.index;
+  pad.querySelector('.cat').textContent = CAT[q.c][S.lang];
+  qEl.textContent = text.q; opts.hidden = false; lockBtn.hidden = false;
+  pad.querySelectorAll('.opt').forEach((b, i) => {
+    const picked = team.selected === i, resolved = team.status === 'feedback';
+    b.querySelector('span').textContent = text.o[i];
+    b.disabled = !playing || team.status !== 'active';
+    b.classList.toggle('picked', picked && !resolved);
+    b.classList.toggle('answer', revealOK && q.a === i);
+    b.classList.toggle('miss', revealOK && picked && team.result !== 'correct');
+  });
+  if (team.status === 'feedback') { feedback.className = 'feedback ' + (team.result === 'correct' ? 'good' : 'bad'); feedback.textContent = revealOK ? L.feedback(team.result, LETTER[q.a], text.e) : L.feedbackStatus(team.result); }
+  else { feedback.className = 'feedback'; feedback.textContent = team.status === 'active' ? L.thinking : ''; }
+  lockBtn.disabled = !playing || team.status !== 'active' || team.selected === null;
+  lockBtn.className = 'lock ' + (team.result || '');
+  lockBtn.textContent = team.status === 'active' ? L.lock : team.status === 'feedback' ? L[team.result] : L.done;
+}
+function renderSelect() {
+  const L = T[S.lang], opp = S.online ? oppPeer() : null;
+  $('#selRoom').textContent = S.online ? `${L.room}: ${S.room}` : '';
+  for (const t of TEAMS) {
+    const el = $('#sel-' + t), p = pickOf(t), ctl = canControl(t), lp = pickOf('L');
+    el.classList.toggle('ctl', ctl); el.classList.toggle('absent', !p); el.classList.toggle('ready', !!p && p.ready);
+    el.classList.toggle('alt', t === 'R' && !!p && !!lp && lp.c === p.c);
+    el.querySelector('.pn').textContent = t === 'L' ? L.p1 : L.p2;
+    el.querySelector('.pname').textContent = S.online ? (p ? S.names[t] : L.waitOpp) : '';
+    const c = p ? CHARS[p.c] : null, pv = el.querySelector('.pv'), key = p ? String(p.c) : '';
+    if (pv.dataset.c !== key) { pv.dataset.c = key; pv.innerHTML = c ? fighterSVG(c, t === 'R') : ''; }
+    el.querySelector('.cname').textContent = c ? c[S.lang].name : '—';
+    el.querySelector('.cmove').textContent = c ? `${L.move}：${c[S.lang].move}` : '';
+    el.querySelector('.cquote').textContent = c ? `"${c[S.lang].quote}"` : '';
+    el.querySelectorAll('.tile').forEach((b, i) => {
+      b.disabled = !ctl || !p || p.ready || S.starting; b.classList.toggle('on', !!p && p.c === i);
+      b.querySelector('.tn').textContent = CHARS[i][S.lang].name;
+    });
+    const rb = el.querySelector('.rdy');
+    rb.disabled = !ctl || !p || S.starting || (S.online && !opp);
+    rb.textContent = !ctl ? (p && p.ready ? L.oppReady : L.oppPicking) : S.online && !opp ? L.waitBtn : p.ready ? L.unready : L.ready;
+  }
+  $('#cd').hidden = !S.starting;
+  $('#cd').textContent = S.countdown > 0 ? S.countdown : 'FIGHT!';
+}
+function renderFight() {
+  const L = T[S.lang], playing = S.phase === 'playing', over = S.phase === 'over';
+  $('#scr-fight').classList.toggle('online', S.online);
+  $('#roomTag').textContent = S.online ? `${L.room}: ${S.room}` : '';
+  $('#pauseBtn').hidden = !playing;
+  for (const t of TEAMS) $('.hpbox.' + t + ' .hpname').textContent = hudName(t);
+  renderTimers(); renderHP(); TEAMS.forEach(renderTeam);
+  const ovR = $('#ovResult'); ovR.hidden = !(over && S.resultReady);
+  if (!ovR.hidden) {
+    const w = S.winner;
+    $('#ovTitle').textContent = w ? L.win(S.names[w] || (w === 'L' ? L.p1 : L.p2)) : L.draw;
+    $('#ovSub').textContent = `${S.names.L} ${S.hp.L} : ${S.hp.R} ${S.names.R}`;
+  }
+  const ovP = $('#ovPause'), why = S.paused;
+  ovP.hidden = !(playing && why);
+  if (!ovP.hidden) {
+    $('#pTitle').textContent = why === 'net' ? L.netLost : why === 'left' ? L.oppLeft : L.paused;
+    $('#pText').textContent = why === 'net' ? L.netLostSub : why === 'left' ? L.oppLeftSub : S.online ? L.pausedBy(S.pausedBy || S.name) : L.pausedLocal;
+    $('#pResume').hidden = why !== 'user';
+    $('#pRestart').hidden = why !== 'user' || S.online;
+    $('#pRestart').textContent = isArmed('restart') ? L.confirm : L.restart;
+    $('#pMenu').textContent = isArmed('menu') ? L.confirm : L.toMenu;
+  }
+}
+function render() {
+  const L = T[S.lang];
+  document.documentElement.lang = S.lang;
+  $$('[data-t]').forEach(n => { const v = L[n.dataset.t]; if (typeof v === 'string') n.textContent = v; });
+  $$('[data-ph]').forEach(n => n.placeholder = L[n.dataset.ph]);
+  $$('.langToggle,#langG').forEach(b => b.textContent = L.langBtn);
+  $$('.screen').forEach(el => el.hidden = el.id !== 'scr-' + S.screen);
+  $('#langG').hidden = S.screen === 'fight';
+  if (S.screen === 'join') {
+    $('#joinMsg').textContent = L[S.joinMsg] || ''; $('#joinMsg').className = S.joinMsg === 'joinConnecting' ? 'info' : '';
+    $('#joinBtn').disabled = S.joinMsg === 'joinConnecting';
+    $('#joinHint').textContent = ONLINE.SUPABASE_URL ? L.hintOn : L.hintOff;
+  }
+  if (S.screen === 'select') renderSelect();
+  renderFight();
+}
+
+// ---------- 输入 ----------
+function act(b) {
+  const a = b.dataset.act, t = b.dataset.team;
+  switch (a) {
+    case 'choose': return choose(t, +b.dataset.i);
+    case 'lock': return lock(t);
+    case 'pick': return pick(t, +b.dataset.c);
+    case 'ready': return ready(t);
+    case 'local': S.online = false; S.names = { L:'P1', R:'P2' }; S.pick = { L:{ c:0, ready:false }, R:{ c:1, ready:false } }; return go('select');
+    case 'online': S.joinMsg = ''; return go('join');
+    case 'join': return joinRoom();
+    case 'menu': if (S.screen === 'fight' && S.paused === 'user' && !armed('menu')) return; return toMenu();
+    case 'pause': pauseGame('user', S.name); if (S.online) netSend({ t:'pause' }); return;
+    case 'resume': resumeGame(); if (S.online) netSend({ t:'resume' }); return;
+    case 'restart': if (armed('restart')) restartLocal(); return;
+    case 'rematch': return toSelect();
+    case 'lang': S.lang = S.lang === 'zh' ? 'en' : 'zh'; return render();
+  }
+}
+document.addEventListener('pointerdown', e => {
+  const b = e.target.closest('[data-act]');
+  if (!b || e.button > 0) return;
+  e.preventDefault(); if (!b.disabled) act(b);
+});
+document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b && e.detail === 0 && !b.disabled) act(b); });
+document.addEventListener('contextmenu', e => { if (e.target.closest('[data-act]')) e.preventDefault(); });
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('#nameIn,#roomIn')) joinRoom(); });
+addEventListener('pagehide', () => { if (wire) netSend({ t:'leave' }); });
+
+// 面板是同一个模板生成的，左右各一份
+for (const t of TEAMS) {
+  $('#bottom').insertAdjacentHTML('beforeend', `<section class="pad" id="pad-${t}" hidden>
+    <div class="padhead"><b>${t === 'L' ? 'P1' : 'P2'}</b><span class="progress"></span><span class="cat"></span></div>
+    <p class="q"></p>
+    <div class="opts">${[0, 1, 2].map(i => `<button class="opt" data-act="choose" data-team="${t}" data-i="${i}"><b>${LETTER[i]}</b><span></span></button>`).join('')}</div>
+    <div class="feedback" aria-live="polite"></div>
+    <button class="lock" data-act="lock" data-team="${t}"></button></section>`);
+  $('#selmid').insertAdjacentHTML(t === 'L' ? 'beforebegin' : 'afterend', `<div class="sel ${t}" id="sel-${t}">
+    <div class="selname"><span class="pn"></span><span class="pname"></span></div>
+    <div class="selprev"><div class="pv"></div><div class="cname"></div><div class="cmove"></div><div class="cquote"></div></div>
+    <div class="selgrid">${CHARS.map((c, i) => `<button class="tile" data-act="pick" data-team="${t}" data-c="${i}">${fighterSVG(c, false, '44 -8 80 80')}<span class="tn"></span></button>`).join('')}</div>
+    <button class="rdy" data-act="ready" data-team="${t}"></button></div>`);
+}
+$('#bottom').insertBefore($('#pad-L'), $('#bottom').firstChild);
+try { $('#nameIn').value = localStorage.getItem('mb-name') || ''; } catch (e) {}
+window.__game = { S, CONFIG, CHARS, BANK, ONLINE, choose, lock, pick, ready, pauseGame, resumeGame, roster, oppPeer, sendHello };
+render();
+</script>
+</body>
+</html>
