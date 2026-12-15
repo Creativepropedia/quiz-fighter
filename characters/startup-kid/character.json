@@ -1,0 +1,20 @@
+{
+ "zh": {
+  "name": "创业仔",
+  "move": "创业冲刺",
+  "quote": "先试卖，再扩大！"
+ },
+ "en": {
+  "name": "Startup Kid",
+  "move": "Startup Rush",
+  "quote": "Test small, then scale!"
+ },
+ "palette": {
+  "main": "#ee6a3a",
+  "dark": "#9a3512",
+  "accent": "#ffd2b8",
+  "hair": 5
+ },
+ "sprite": null,
+ "sfx": {}
+}

@@ -1,0 +1,20 @@
+{
+ "zh": {
+  "name": "贪财熊",
+  "move": "抢钱熊抱",
+  "quote": "贪心会输掉全部！"
+ },
+ "en": {
+  "name": "Greedy Bear",
+  "move": "Bear Hug Grab",
+  "quote": "Greed loses everything!"
+ },
+ "palette": {
+  "main": "#8d5a3b",
+  "dark": "#4a2c18",
+  "accent": "#f6c28b",
+  "hair": 2
+ },
+ "sprite": null,
+ "sfx": {}
+}

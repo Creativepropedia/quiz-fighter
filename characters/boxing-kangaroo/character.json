@@ -1,0 +1,20 @@
+{
+ "zh": {
+  "name": "爆钱袋鼠",
+  "move": "钱袋重拳",
+  "quote": "有钱袋，还要有计划！"
+ },
+ "en": {
+  "name": "Boxing Kangaroo",
+  "move": "Pouch Punch",
+  "quote": "A pouch needs a plan!"
+ },
+ "palette": {
+  "main": "#c9792b",
+  "dark": "#6e3d0f",
+  "accent": "#ffe0a8",
+  "hair": 5
+ },
+ "sprite": null,
+ "sfx": {}
+}
