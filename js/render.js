@@ -3,7 +3,7 @@ function renderTimers() {
   for (const t of TEAMS) {
     const el = $('#timer-' + t), team = S.teams[t];
     if (S.phase === 'idle') { el.textContent = CONFIG.TIME; el.className = 'teamTimer'; continue; }
-    if (!mine(t)) { el.textContent = `${Math.min(team.answered, S.order.length)}/${S.order.length}`; el.className = 'teamTimer paused'; continue; }
+    if (!viewer(t)) { el.textContent = `${Math.min(team.answered, S.order.length)}/${S.order.length}`; el.className = 'teamTimer paused'; continue; }
     if (team.status === 'active') { el.textContent = team.remaining; el.className = 'teamTimer' + (team.remaining <= 5 ? ' low' : ''); }
     else { el.textContent = team.status === 'done' ? 'DONE' : team.result === 'correct' ? '✓' : team.result === 'wrong' ? '×' : '—'; el.className = 'teamTimer paused'; }
   }
@@ -18,8 +18,8 @@ function renderHP() {
 function hudName(t) { return (t === 'L' ? 'P1 ' : 'P2 ') + (S.online ? S.names[t] : CHARS[S.chars[t]][S.lang].name); }
 function renderTeam(t) {
   const L = T[S.lang], team = S.teams[t], pad = $('#pad-' + t), bubble = fighter(t).querySelector('.bubble');
-  pad.hidden = S.screen !== 'fight' || !mine(t);
-  if (!mine(t)) { bubble.className = 'bubble ' + (team.result || ''); bubble.textContent = team.result ? L[team.result] : S.phase === 'playing' ? L.thinking : ''; return; }
+  pad.hidden = S.screen !== 'fight' || !viewer(t);
+  if (!viewer(t)) { bubble.className = 'bubble ' + (team.result || ''); bubble.textContent = team.result ? L[team.result] : S.phase === 'playing' ? L.thinking : ''; return; }
   const q = getQuestion(t);
   pad.classList.toggle('done', team.status === 'done');
   pad.querySelector('.progress').textContent = L.progress(Math.min(team.index + 1, S.order.length), S.order.length);
@@ -31,11 +31,11 @@ function renderTeam(t) {
   // 对手还没答这一题时，不亮出选项对错，否则另一队看一眼就知道答案
   const revealOK = team.status === 'feedback' && rival.answered > team.index;
   pad.querySelector('.cat').textContent = CAT[q.c][S.lang];
-  qEl.textContent = text.q; opts.hidden = false; lockBtn.hidden = false;
+  qEl.textContent = text.q; opts.hidden = false; lockBtn.hidden = S.spectator;
   pad.querySelectorAll('.opt').forEach((b, i) => {
     const picked = team.selected === i, resolved = team.status === 'feedback';
     b.querySelector('span').textContent = text.o[i];
-    b.disabled = !playing || team.status !== 'active';
+    b.disabled = S.spectator || !playing || team.status !== 'active';
     b.classList.toggle('picked', picked && !resolved);
     b.classList.toggle('answer', revealOK && q.a === i);
     b.classList.toggle('miss', revealOK && picked && team.result !== 'correct');
@@ -47,7 +47,7 @@ function renderTeam(t) {
   lockBtn.textContent = team.status === 'active' ? L.lock : team.status === 'feedback' ? L[team.result] : L.done;
 }
 function renderSelect() {
-  const L = T[S.lang], opp = S.online ? oppPeer() : null;
+  const L = T[S.lang], opp = S.online && !S.spectator ? oppPeer() : null;
   $('#selRoom').textContent = S.online ? `${L.room}: ${S.room}` : '';
   for (const t of TEAMS) {
     const el = $('#sel-' + t), p = pickOf(t), ctl = canControl(t), lp = pickOf('L');
@@ -66,7 +66,7 @@ function renderSelect() {
       b.querySelector('.tn').textContent = lk ? L.lockHint(CHARS[i].unlock) : CHARS[i][S.lang].name;
     });
     const rb = el.querySelector('.rdy');
-    rb.disabled = !ctl || !p || S.starting || (S.online && !opp);
+    rb.hidden = S.spectator; rb.disabled = !ctl || !p || S.starting || (S.online && !opp);
     rb.textContent = !ctl ? (p && p.ready ? L.oppReady : L.oppPicking) : S.online && !opp ? L.waitBtn : p.ready ? L.unready : L.ready;
   }
   $('#cd').hidden = !S.starting;
@@ -74,16 +74,20 @@ function renderSelect() {
 }
 function renderFight() {
   const L = T[S.lang], playing = S.phase === 'playing', over = S.phase === 'over';
-  $('#scr-fight').classList.toggle('online', S.online);
+  $('#scr-fight').classList.toggle('online', S.online && !S.spectator);
   $('#roomTag').textContent = S.online ? `${L.room}: ${S.room}` : '';
-  $('#pauseBtn').hidden = !playing;
+  $('#pauseBtn').hidden = !playing || S.spectator;
   for (const t of TEAMS) $('.hpbox.' + t + ' .hpname').textContent = hudName(t);
   renderTimers(); renderHP(); TEAMS.forEach(renderTeam);
-  const ovR = $('#ovResult'); ovR.hidden = !(over && S.resultReady);
-  if (!ovR.hidden) {
+  const ended = over && S.resultReady, ovR = $('#ovResult');
+  ovR.hidden = !ended; $('#bottom').classList.toggle('ended', ended); $('#endBar').hidden = !ended;
+  $('#endBar [data-act="rematch"]').hidden = S.spectator;
+  if (ended) {
     const w = S.winner;
+    ovR.dataset.w = w || 'draw';
     $('#ovTitle').textContent = w ? L.win(S.names[w] || (w === 'L' ? L.p1 : L.p2)) : L.draw;
-    $('#ovSub').textContent = `${S.names.L} ${S.hp.L} : ${S.hp.R} ${S.names.R}`;
+    $('#ovSub').textContent = `${w ? (w === 'L' ? L.sideL : L.sideR) + '　' : ''}HP ${S.hp.L} : ${S.hp.R}`;
+    $('#ovPerfect').hidden = !S.perfectNow;
     $('#ovUnlock').textContent = S.unlockedNow.length ? L.unlocked(S.unlockedNow.map(c => c[S.lang].name).join(' / ')) : '';
   }
   const ovP = $('#ovPause'), why = S.paused;
@@ -91,7 +95,7 @@ function renderFight() {
   if (!ovP.hidden) {
     $('#pTitle').textContent = why === 'net' ? L.netLost : why === 'left' ? L.oppLeft : L.paused;
     $('#pText').textContent = why === 'net' ? L.netLostSub : why === 'left' ? L.oppLeftSub : S.online ? L.pausedBy(S.pausedBy || S.name) : L.pausedLocal;
-    $('#pResume').hidden = why !== 'user';
+    $('#pResume').hidden = why !== 'user' || S.spectator;
     $('#pRestart').hidden = why !== 'user' || S.online;
     $('#pRestart').textContent = isArmed('restart') ? L.confirm : L.restart;
     $('#pMenu').textContent = isArmed('menu') ? L.confirm : L.toMenu;
@@ -108,9 +112,12 @@ function render() {
   if (S.screen === 'join') {
     $('#joinMsg').textContent = L[S.joinMsg] || ''; $('#joinMsg').className = S.joinMsg === 'joinConnecting' ? 'info' : '';
     $('#joinBtn').disabled = S.joinMsg === 'joinConnecting';
+    $('#scr-join h2').textContent = S.spectator ? L.specTitle : L.joinTitle;
+    $('[for="nameIn"]').textContent = S.spectator ? L.specName : L.yourName;
+    $('#joinBtn').textContent = S.spectator ? L.specBtn : L.joinBtn;
     $('#joinHint').textContent = ONLINE.SUPABASE_URL ? L.hintOn : L.hintOff;
   }
-  const pr = Progress.get(); $('#streakInfo').textContent = L.streakInfo(pr.streak, pr.best); $('#muteBtn').textContent = Sfx.muted() ? L.soundOff : L.soundOn;
+  const pr = Progress.get(); $('#streakInfo').textContent = L.streakInfo(pr.streak, pr.best); $('#guestHint').textContent = Store.isLoggedIn() ? '' : L.guestHint; $('#muteBtn').textContent = Sfx.muted() ? L.soundOff : L.soundOn;
   if (S.screen === 'select') renderSelect();
   renderFight();
 }

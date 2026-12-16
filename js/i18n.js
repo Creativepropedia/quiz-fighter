@@ -5,6 +5,7 @@ const T = {
     joinTitle:'进入房间', yourName:'你的名字', roomPass:'房间密码（两人输入一样的）', namePh:'例如：小明', roomPh:'例如：abc123',
     joinBtn:'进入房间', back:'返回', joinNeed:'请填写名字和房间密码', joinConnecting:'连线中…', joinFail:'连不上服务器，请检查网络和 Supabase 设置',
     joinFull:'这个房间已经有 2 个人了', oppLeftMsg:'对手离开了房间',
+    modeTeacher:'老师观战（投影到电视）', specTitle:'老师观战', specName:'名字（可不填）', specBtn:'进入观战', specNeed:'请填写房间密码', teacher:'老师', sideL:'P1 · 左方', sideR:'P2 · 右方',
     hintOff:'目前还没有填 Supabase 设置，所以只能在同一个浏览器的两个分页里测试联机。', hintOn:'房间密码只是房间的名字，知道的人都能进来。',
     selTitle:'选择角色', room:'房间', howto:'答对就攻击对手', p1:'P1', p2:'P2', waitOpp:'等待对手加入…',
     ready:'确认', unready:'已确认 ✓ 点此取消', waitBtn:'等待对手…', oppReady:'对手已确认 ✓', oppPicking:'对手选择中…', move:'招式',
@@ -14,7 +15,7 @@ const T = {
     paused:'已暂停', pausedBy:n=>`${n} 暂停了游戏`, pausedLocal:'计时已停止，按继续回到战斗。',
     netLost:'对手断线了', netLostSub:'正在等对手重新连上…', oppLeft:'对手离开了', oppLeftSub:'这场对战无法继续。',
     feedbackStatus:r=>r==='correct'?'答对！攻击成功！':r==='wrong'?'答错了！':'时间到！',
-    lockHint:u=>`${u.streak} 连胜${u.perfect?' + 零失误':''}解锁`, unlocked:n=>`解锁新角色：${n}！`, streakInfo:(a,b)=>`联机连胜 ${a}（最高 ${b}）`, soundOn:'音效：开', soundOff:'音效：关',
+    lockHint:u=>`${u.streak} 连胜${u.perfect?' + 全对满分':''}解锁`, unlocked:n=>`解锁新角色：${n}！`, streakInfo:(a,b)=>`连胜 ${a}（最高 ${b}）`, guestHint:'游客模式：刷新页面将清空连胜记录（登录 Google 账号可永久保存）', perfect:'PERFECT!', soundOn:'音效：开', soundOff:'音效：关',
     feedback:(r,l,e)=>(r==='correct'?'答对了！':r==='wrong'?'答错了。':'时间到！')+`正确答案：${l}。${e}`,
   },
   en: {
@@ -23,6 +24,7 @@ const T = {
     joinTitle:'Join a room', yourName:'Your name', roomPass:'Room password (same for both players)', namePh:'e.g. Alex', roomPh:'e.g. abc123',
     joinBtn:'Join room', back:'Back', joinNeed:'Enter your name and a room password', joinConnecting:'Connecting…', joinFail:'Could not connect. Check your network and Supabase settings.',
     joinFull:'This room already has 2 players', oppLeftMsg:'Your opponent left the room',
+    modeTeacher:'Teacher view (for the TV)', specTitle:'Teacher view', specName:'Name (optional)', specBtn:'Start watching', specNeed:'Enter the room password', teacher:'Teacher', sideL:'P1 · Left', sideR:'P2 · Right',
     hintOff:'Supabase is not set up yet, so online play only works between two tabs of the same browser.', hintOn:'The room password is just the room name. Anyone who knows it can join.',
     selTitle:'Choose your fighter', room:'Room', howto:'A correct answer attacks', p1:'P1', p2:'P2', waitOpp:'Waiting for opponent…',
     ready:'Confirm', unready:'Confirmed ✓ tap to cancel', waitBtn:'Waiting…', oppReady:'Opponent is ready ✓', oppPicking:'Opponent is choosing…', move:'Move',
@@ -32,7 +34,7 @@ const T = {
     paused:'Paused', pausedBy:n=>`${n} paused the game`, pausedLocal:'The clocks are stopped. Press resume to go back to the fight.',
     netLost:'Opponent disconnected', netLostSub:'Waiting for your opponent to reconnect…', oppLeft:'Opponent left', oppLeftSub:'This match cannot continue.',
     feedbackStatus:r=>r==='correct'?'Correct! Attack successful.':r==='wrong'?'Wrong!':'Time up!',
-    lockHint:u=>`${u.streak} wins in a row${u.perfect?' + no mistakes':''}`, unlocked:n=>`New fighter unlocked: ${n}!`, streakInfo:(a,b)=>`Online streak ${a} (best ${b})`, soundOn:'Sound: on', soundOff:'Sound: off',
+    lockHint:u=>`${u.streak} wins in a row${u.perfect?' + a perfect match':''}`, unlocked:n=>`New fighter unlocked: ${n}!`, streakInfo:(a,b)=>`Win streak ${a} (best ${b})`, guestHint:'Guest mode: refreshing the page clears your streak (sign in with Google to keep it)', perfect:'PERFECT!', soundOn:'Sound: on', soundOff:'Sound: off',
     feedback:(r,l,e)=>(r==='correct'?'Correct! ':r==='wrong'?'Wrong. ':'Time up! ')+`Answer: ${l}. ${e}`,
   },
 };

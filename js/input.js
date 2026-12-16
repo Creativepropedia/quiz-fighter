@@ -6,8 +6,9 @@ function act(b) {
     case 'lock': return lock(t);
     case 'pick': return pick(t, +b.dataset.c);
     case 'ready': return ready(t);
+    case 'teacher': S.joinMsg = ''; S.spectator = true; return go('join');
     case 'local': S.online = false; S.names = { L:'P1', R:'P2' }; S.pick = { L:{ c:0, ready:false }, R:{ c:1, ready:false } }; return go('select');
-    case 'online': S.joinMsg = ''; return go('join');
+    case 'online': S.joinMsg = ''; S.spectator = false; return go('join');
     case 'join': return joinRoom();
     case 'menu': if (S.screen === 'fight' && S.paused === 'user' && !armed('menu')) return; return toMenu();
     case 'pause': pauseGame('user', S.name); if (S.online) netSend({ t:'pause' }); return;
@@ -27,6 +28,5 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-act]
 document.addEventListener('contextmenu', e => { if (e.target.closest('[data-act]')) e.preventDefault(); });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('#nameIn,#roomIn')) joinRoom(); });
 addEventListener('pagehide', () => {
-  if (S.online && S.phase === 'playing' && S.paused !== 'left') Progress.breakStreak();
   if (wire) netSend({ t:'leave' });
 });

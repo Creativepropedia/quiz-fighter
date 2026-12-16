@@ -43,11 +43,16 @@ function later(ms, fn) { const id = setTimeout(fn, ms); S.fxTimers.push(id); ret
 
 function tick() {
   if (S.phase !== 'playing') return stopClock();
-  if (S.online) { if (!oppPeer()) pauseGame('net'); else if (S.paused === 'net') { if (S.was) { S.was = null; S.paused = 'user'; render(); } else resumeGame(); } }
+  if (S.online) { if (S.spectator ? roster().length < 2 : !oppPeer()) pauseGame('net'); else if (S.paused === 'net') { if (S.was) { S.was = null; S.paused = 'user'; render(); } else resumeGame(); } }
   if (S.paused) return;
   const now = Date.now();
   for (const t of TEAMS) {
     const team = S.teams[t];
+    if (S.spectator) {                                  // 老师只计时显示，不替玩家判超时；结果以玩家发来的 res 为准
+      if (team.status === 'active') team.remaining = Math.max(0, Math.ceil((team.deadline - now) / 1000));
+      else if (team.status === 'feedback' && now >= team.advanceAt) advanceTeam(t);
+      continue;
+    }
     if (!mine(t)) { if (team.result && now >= team.advanceAt) { team.result = null; renderTeam(t); } continue; }
     if (team.status === 'active') { team.remaining = Math.max(0, Math.ceil((team.deadline - now) / 1000)); if (team.remaining === 0) resolve(t, 'timeout'); }
     else if (team.status === 'feedback' && now >= team.advanceAt) advanceTeam(t);
@@ -70,7 +75,7 @@ function resolve(t, result) {
   if (S.phase !== 'playing') return;
   const team = S.teams[t]; if (team.status !== 'active' || !getQuestion(t)) return;
   Object.assign(team, { status:'feedback', result, remaining:0, advanceAt:Date.now() + CONFIG.FEEDBACK_MS, answered:team.index + 1 }); team.token++;
-  if (S.online) netSend({ t:'res', qi:team.index, result });
+  if (S.online) netSend({ t:'res', s:t, qi:team.index, result, i:result === 'timeout' ? null : team.selected });
   applyResult(t, result);
 }
 // 本机答题和收到对手的答题共用：答对就攻击对方
@@ -85,8 +90,9 @@ function applyResult(t, result) {
 }
 function onRes(m) {
   if (S.phase !== 'playing') return;
-  const t = other(S.me), team = S.teams[t];
-  Object.assign(team, { answered:Math.max(team.answered, m.qi + 1), result:m.result, advanceAt:Date.now() + CONFIG.FEEDBACK_MS }); team.token++;
+  const t = S.spectator ? m.s : other(S.me), team = S.teams[t]; if (!team || m.qi < team.answered) return;
+  Object.assign(team, { answered:m.qi + 1, result:m.result, advanceAt:Date.now() + CONFIG.FEEDBACK_MS }); team.token++;
+  if (S.spectator) Object.assign(team, { status:'feedback', selected:m.i ?? null, remaining:0 });
   applyResult(t, m.result); checkDone();
 }
 function advanceTeam(t) {
@@ -112,12 +118,12 @@ function finishGame(reason, w) {
   }, reason === 'ko' ? 1050 : 250);
   render();
 }
-// 一场结束：更新这台设备的连胜和解锁（只算联机；同屏需把 CONFIG.PROGRESS_LOCAL 设为 true）
+// 一场结束：更新玩家的连胜和解锁。联机时玩家是自己这一侧；同屏对战时玩家是 P1（左边）。
 function recordProgress() {
-  S.unlockedNow = [];
-  if (!S.online && !CONFIG.PROGRESS_LOCAL) return;
-  const me = S.online ? S.me : 'L', won = S.winner === me;
-  S.unlockedNow = Progress.record(won, won && S.stats[me].bad === 0);   // 全对 = 这一场没有答错、没有超时
+  if (S.spectator) { S.perfectNow = false; S.unlockedNow = []; return; }   // 老师不计连胜
+  const me = S.online ? S.me : 'L', answered = S.teams[me].answered;
+  S.perfectNow = answered > 0 && S.stats[me].bad === 0;      // 满分 = 这一场没有答错、没有超时
+  S.unlockedNow = Progress.record(!S.winner ? 'draw' : S.winner === me ? 'win' : 'lose', S.perfectNow);
 }
 function endPoses() { const w = S.winner; if (w) { Sfx.play('win', CHARS[S.chars[w]]); pose(w, 'win'); pose(other(w), S.hp[other(w)] === 0 ? 'ko' : 'miss'); } }
 function onOver(m) {
@@ -151,11 +157,11 @@ function resetBoard() {
   Object.assign(S, { phase:'idle', starting:false, paused:null, winner:null, resultReady:false });
 }
 function toMenu() {
-  if (S.online && S.phase === 'playing' && S.paused !== 'left') Progress.breakStreak();   // 中途退出算断连胜
+  if (S.phase === 'playing' && S.paused !== 'left' && !S.spectator) Progress.breakStreak();   // 中途退出算断连胜
   resetBoard(); leaveRoom(); S.joinMsg = ''; S.names = { L:'P1', R:'P2' }; go('menu'); }
 function toSelect() {
   resetBoard(); for (const t of TEAMS) S.pick[t].ready = false;
   if (S.online) { sendHello(); updateRoles(); }
   go('select');
 }
-function restartLocal() { stopClock(); clearTimeout(S.finishTimer); S.order = newOrder(); startFight(); }
+function restartLocal() { Progress.breakStreak(); stopClock(); clearTimeout(S.finishTimer); S.order = newOrder(); startFight(); }
