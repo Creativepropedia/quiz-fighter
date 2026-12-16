@@ -20,7 +20,9 @@
       <div class="sub" data-t="sub"></div>
       <button class="big modeBtn" data-act="local"><b data-t="modeLocal"></b><small data-t="modeLocalSub"></small></button>
       <button class="big modeBtn online" data-act="online"><b data-t="modeOnline"></b><small data-t="modeOnlineSub"></small></button>
+      <button class="ghost" data-act="teacher" data-t="modeTeacher"></button>
       <p id="streakInfo"></p>
+      <p id="guestHint"></p>
       <button class="ghost" id="muteBtn" data-act="mute"></button>
     </div>
   </section>
@@ -87,17 +89,18 @@
     </svg>
       <div class="fighter L" id="f-L" data-pose="guard"><div class="bubble"></div></div>
       <div class="fighter R" id="f-R" data-pose="guard"><div class="bubble"></div></div>
+      <div class="winBanner" id="ovResult" hidden>
+        <h1 id="ovTitle"></h1><div id="ovSub"></div><p id="ovPerfect" data-t="perfect" hidden></p><p id="ovUnlock"></p>
+      </div>
     </main>
-    <div class="bottom" id="bottom"></div>
+    <div class="bottom" id="bottom">
+      <div id="endBar" hidden>
+        <button class="big" data-act="rematch" data-t="rematch"></button>
+        <button class="ghost" data-act="menu" data-t="toMenu"></button>
+      </div>
+    </div>
   </section>
 
-  <div class="overlay" id="ovResult" hidden>
-    <div class="card">
-      <h1 id="ovTitle"></h1><div class="sub" id="ovSub"></div><p id="ovUnlock"></p>
-      <button class="big" data-act="rematch" data-t="rematch"></button>
-      <button class="ghost" data-act="menu" data-t="toMenu"></button>
-    </div>
-  </div>
   <div class="overlay" id="ovPause" hidden>
     <div class="card">
       <h1 id="pTitle"></h1><p id="pText"></p>
@@ -112,6 +115,7 @@
 <script src="js/i18n.js"></script>
 <script src="js/state.js"></script>
 <script src="js/roster.js"></script>
+<script src="js/storage.js"></script>
 <script src="js/progress.js"></script>
 <script src="js/audio.js"></script>
 <script src="js/sprite-engine.js"></script>
