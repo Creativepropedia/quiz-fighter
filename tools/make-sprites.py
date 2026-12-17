@@ -18,7 +18,8 @@ spec 例子：
     "hit":     {"file": "hit.png",     "frames": 3,  "scale": 0.8},
     "down":    {"file": "down.png",    "frames": 7,  "scale": 1.5},
     "whiff":   {"file": "whiff.png",   "frames": 4,  "scale": 0.8},
-    "win":     {"file": "win.png",     "frames": 4}
+    "win":     {"file": "win.png",     "frames": 6},
+    "intro":   {"file": "intro.png",   "frames": 8}      # 出场动作，可选；没有就不播放
   }
 }
 scale 怎么调：看输出的 preview.png，各动作里角色的大小要和 idle 差不多；偏大就调小，偏小就调大。
@@ -35,10 +36,10 @@ ACTIONS = {  # 动作名 -> (文件, 总帧数来自 sheets, 起始帧, 帧数, 
     'punch': ('punch', None, None, .6, 'once'), 'kick': ('kick', None, None, .65, 'once'),
     'special': ('special', None, None, .65, 'once'), 'hit': ('hit', None, None, .4, 'once'),
     'launch': ('down', 0, 4, .56, 'once'), 'ko': ('down', 4, 3, .4, 'once'),
-    'whiff': ('whiff', None, None, .65, 'once'), 'win': ('win', None, None, .8, 'pingpong'),
+    'whiff': ('whiff', None, None, .65, 'once'), 'win': ('win', None, None, .8, 'pingpong'), 'intro': ('intro', None, None, .9, 'once'),
 }
 POSES = {'guard': 'idle', 'dash': 'dash', 'jab': 'punch', 'kick': 'kick', 'special': 'special', 'hurt': 'hit',
-         'launch': 'launch', 'ko': 'ko', 'miss': 'whiff', 'win': 'win'}
+         'launch': 'launch', 'ko': 'ko', 'miss': 'whiff', 'win': 'win', 'intro': 'intro'}
 
 def load(path):
     im = Image.open(path).convert('RGBA'); a = np.array(im)
