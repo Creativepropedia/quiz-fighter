@@ -35,6 +35,8 @@ function startFight() {
   const now = Date.now(); TEAMS.forEach(t => { S.teams[t].deadline = now + CONFIG.TIME * 1000; });
   Object.assign(S, { phase:'playing', winner:null, resultReady:false, paused:null });
   mountFighters();
+  TEAMS.forEach(t => pose(t, 'intro'));                       // 出场动作（没有素材的角色会显示待机）
+  later(1000, () => TEAMS.forEach(t => fighter(t).dataset.pose === 'intro' && pose(t, 'guard')));
   S.tickTimer = setInterval(tick, 100);
   go('fight'); announce('FIGHT!', '');
 }
