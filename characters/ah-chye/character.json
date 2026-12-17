@@ -27,7 +27,8 @@
    "launch": "launch",
    "ko": "ko",
    "miss": "whiff",
-   "win": "win"
+   "win": "win",
+   "intro": "intro"
   },
   "actions": {
    "idle": {
@@ -99,10 +100,17 @@
    },
    "win": {
     "file": "win.png",
-    "frames": 4,
-    "ratio": 1.0052,
+    "frames": 6,
+    "ratio": 1.1458,
     "dur": 0.8,
     "mode": "pingpong"
+   },
+   "intro": {
+    "file": "intro.png",
+    "frames": 8,
+    "ratio": 1.0,
+    "dur": 0.9,
+    "mode": "once"
    }
   }
  },
