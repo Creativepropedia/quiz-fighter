@@ -15,6 +15,104 @@
   "accent": "#ffd2b8",
   "hair": 5
  },
- "sprite": null,
+ "sprite": {
+  "scale": 1.16667,
+  "poses": {
+   "guard": "idle",
+   "dash": "dash",
+   "jab": "punch",
+   "kick": "kick",
+   "special": "special",
+   "hurt": "hit",
+   "launch": "launch",
+   "ko": "ko",
+   "miss": "whiff",
+   "win": "win",
+   "intro": "intro"
+  },
+  "actions": {
+   "idle": {
+    "file": "idle.png",
+    "frames": 6,
+    "ratio": 1.0,
+    "dur": 0.85,
+    "mode": "pingpong"
+   },
+   "dash": {
+    "file": "dash.png",
+    "frames": 6,
+    "ratio": 1.4948,
+    "dur": 0.5,
+    "mode": "loop"
+   },
+   "punch": {
+    "file": "punch.png",
+    "frames": 5,
+    "ratio": 1.6719,
+    "dur": 0.6,
+    "mode": "once"
+   },
+   "kick": {
+    "file": "kick.png",
+    "frames": 6,
+    "ratio": 1.2552,
+    "dur": 0.65,
+    "mode": "once"
+   },
+   "special": {
+    "file": "special.png",
+    "frames": 10,
+    "ratio": 1.0156,
+    "dur": 0.65,
+    "mode": "once"
+   },
+   "hit": {
+    "file": "hit.png",
+    "frames": 3,
+    "ratio": 1.1406,
+    "dur": 0.4,
+    "mode": "once"
+   },
+   "launch": {
+    "file": "down.png",
+    "frames": 7,
+    "ratio": 1.5156,
+    "dur": 0.56,
+    "mode": "once",
+    "from": 0,
+    "count": 4
+   },
+   "ko": {
+    "file": "down.png",
+    "frames": 7,
+    "ratio": 1.5156,
+    "dur": 0.4,
+    "mode": "once",
+    "from": 4,
+    "count": 3
+   },
+   "whiff": {
+    "file": "whiff.png",
+    "frames": 4,
+    "ratio": 1.6198,
+    "dur": 0.65,
+    "mode": "once"
+   },
+   "win": {
+    "file": "win.png",
+    "frames": 6,
+    "ratio": 1.0,
+    "dur": 0.8,
+    "mode": "pingpong"
+   },
+   "intro": {
+    "file": "intro.png",
+    "frames": 8,
+    "ratio": 1.0,
+    "dur": 0.9,
+    "mode": "once"
+   }
+  }
+ },
  "sfx": {}
 }
