@@ -11,12 +11,15 @@ function fx(cls, x, y, content, ms) {
 function announce(content, cls) { fx('announce ' + (cls || ''), null, null, content, cls ? 1700 : 900); }
 function clearEffects() {
   S.fxTimers.forEach(clearTimeout); S.fxTimers = [];
+  S.visualUntil = 0; S.koUntil = 0; S.koWinner = null;
   $$('.fx').forEach(n => n.remove());
   for (const t of TEAMS) { const f = fighter(t); f.getAnimations().forEach(a => a.cancel()); pose(t, 'guard'); }
   stage().getAnimations().forEach(a => a.cancel());
 }
 const DASH_MS = 170;
 function attackVisual(from, to, ko) {
+  if (ko) return cinematicKO(from, to);
+  S.visualUntil = Math.max(S.visualUntil || 0, Date.now() + DASH_MS + 650 + 150);
   const dir = from === 'L' ? 1 : -1, fa = fighter(from);
   const pa = point(from, .5), pb = point(to, .5), dx = dir * Math.max(0, (pb.x - pa.x) * dir - pa.w * 1.05);
   pose(from, 'dash');
@@ -37,7 +40,41 @@ function attackVisual(from, to, ko) {
     else { if (S.teams[from].token === ta) pose(from, 'guard'); if (S.teams[to].token === tb) pose(to, 'guard'); }
   });
 }
+// 必杀终结：只在最后一击启动，素材采用同一段 down.png 的原有分段。
+function cinematicKO(from, to) {
+  clearEffects();
+  const a = CHARS[S.chars[from]], b = CHARS[S.chars[to]];
+  const specialMs = Sprite.duration(a, 'special') || 1300;
+  const launchMs = Sprite.duration(b, 'launch') || 1120;
+  const downMs = Sprite.duration(b, 'ko') || 800;
+  const retreatMs = 300;
+  const dir = from === 'L' ? 1 : -1, fa = fighter(from);
+  const pa = point(from, .5), pb = point(to, .5);
+  const dx = dir * Math.max(0, (pb.x - pa.x) * dir - pa.w * 1.05);
+  S.koWinner = from;
+  S.koUntil = Date.now() + DASH_MS + Math.max(specialMs + retreatMs, launchMs + downMs);
+  pose(from, 'dash');
+  fa.animate([{ transform:'translateX(0)' }, { transform:`translateX(${dx}px)` }], { duration:DASH_MS, easing:'ease-in', fill:'forwards' });
+  later(DASH_MS, () => {
+    const p = point(to, .38);
+    pose(from, 'special'); pose(to, 'launch');
+    Sfx.play('special', a);
+    fx('spark big', p.x - dir * p.w * .18, p.y, '', 520);
+    fx('num', p.x + dir * p.w * .25, p.y - p.h * .08, '−' + CONFIG.DMG, 900);
+    fx('combo ' + from, null, null, `<b>${a[S.lang].move}!</b>`, 850);
+    shake(13);
+  });
+  later(DASH_MS + launchMs, () => {
+    pose(to, 'ko'); announce('K.O.', 'ko'); Sfx.play('ko', a);
+  });
+  later(DASH_MS + specialMs, () => {
+    fa.getAnimations().forEach(x => x.cancel());
+    fa.animate([{ transform:`translateX(${dx}px)` }, { transform:'translateX(0)' }], { duration:retreatMs, easing:'ease-out' });
+    pose(from, 'guard');
+  });
+}
 function missVisual(t, kind) {
+  S.visualUntil = Math.max(S.visualUntil || 0, Date.now() + 700);
   const p = point(t, .14); pose(t, 'miss'); Sfx.play('wrong');
   fx('tag', p.x, p.y, kind === 'wrong' ? 'MISS' : 'TIME UP', 950);
   const token = S.teams[t].token;

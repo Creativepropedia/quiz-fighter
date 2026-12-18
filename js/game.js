@@ -24,24 +24,47 @@ function beginCountdown(m) {
   if (S.online) S.names = { L:m.n[0], R:m.n[1] };
   S.countdown = CONFIG.COUNTDOWN; render(); Sfx.play('count');
   Object.values(S.chars).forEach(i => Sprite.preload(CHARS[i]));   // 只预加载这一场用到的两个角色
-  const step = () => { S.countdown--; render(); if (S.countdown >= 0) Sfx.play(S.countdown > 0 ? 'count' : 'go'); if (S.countdown < 0) { S.starting = false; startFight(); } else S.cdTimer = setTimeout(step, S.countdown === 0 ? 600 : 1000); };
+  const step = () => { S.countdown--; render(); if (S.countdown > 0) Sfx.play('count'); if (S.countdown < 0) { S.starting = false; startFight(); } else S.cdTimer = setTimeout(step, S.countdown === 0 ? 600 : 1000); };
   S.cdTimer = setTimeout(step, 1000);
 }
 
 // ---------- 战斗规则 ----------
-function startFight() {
+function startFight({ skipIntro = false } = {}) {
   S.stats = { L:{ bad:0 }, R:{ bad:0 } };
   stopClock(); clearTimeout(S.finishTimer); clearEffects();
   for (const t of TEAMS) S.pick[t].ready = false;           // 回到选角时要重新确认
   if (S.online) sendHello();
   S.hp = { L:CONFIG.HP, R:CONFIG.HP }; S.teams = { L:makeTeam(), R:makeTeam() };
   const now = Date.now(); TEAMS.forEach(t => { S.teams[t].deadline = now + CONFIG.TIME * 1000; });
-  Object.assign(S, { phase:'playing', winner:null, resultReady:false, paused:null });
+  Object.assign(S, { phase:'playing', winner:null, resultReady:false, paused:null, intro:!skipIntro, introStartedAt:now, introPending:[], resultRecorded:false });
   mountFighters();
-  TEAMS.forEach(t => pose(t, 'intro'));                       // 出场动作（没有素材的角色会显示待机）
-  later(1000, () => TEAMS.forEach(t => fighter(t).dataset.pose === 'intro' && pose(t, 'guard')));
+  go('fight');
   S.tickTimer = setInterval(tick, 100);
-  go('fight'); announce('FIGHT!', '');
+  if (skipIntro) { TEAMS.forEach(t => pose(t, 'guard')); return; } // 中途进来的老师直接看现场
+  S.introStartedAt = Date.now();
+  TEAMS.forEach(t => {
+    const c = CHARS[S.chars[t]];
+    pose(t, Sprite.duration(c, 'intro') ? 'intro' : 'guard');
+    if (c.sfx?.intro) Sfx.play('intro', c);
+  });
+  updateIntro();
+}
+function updateIntro() {
+  const elapsed = Date.now() - S.introStartedAt;
+  let done = true;
+  for (const t of TEAMS) {
+    const ms = Sprite.duration(CHARS[S.chars[t]], 'intro');
+    if (elapsed < ms) done = false;
+    else if (fighter(t).dataset.pose === 'intro') pose(t, 'guard');
+  }
+  if (!done) return;
+  S.intro = false;
+  TEAMS.forEach(t => { S.teams[t].deadline = Date.now() + CONFIG.TIME * 1000; S.teams[t].remaining = CONFIG.TIME; });
+  announce('FIGHT!', ''); Sfx.play('go'); render();
+  if (S.online) sendHello();
+  // 网络延迟造成对手略早完成 Intro 时，暂存消息，避免动画被打断。
+  const pending = S.introPending; S.introPending = [];
+  for (const m of pending) m.t === 'res' ? onRes(m) : onOver(m);
 }
 function stopClock() { clearInterval(S.tickTimer); S.tickTimer = null; }
 function later(ms, fn) { const id = setTimeout(fn, ms); S.fxTimers.push(id); return id; }
@@ -50,6 +73,7 @@ function tick() {
   if (S.phase !== 'playing') return stopClock();
   if (S.online) { if (S.spectator ? roster().length < 2 : !oppPeer()) pauseGame('net'); else if (S.paused === 'net') { if (S.was) { S.was = null; S.paused = 'user'; render(); } else resumeGame(); } }
   if (S.paused) return;
+  if (S.intro) return updateIntro();
   const now = Date.now();
   for (const t of TEAMS) {
     const team = S.teams[t];
@@ -65,19 +89,19 @@ function tick() {
   renderTimers();
 }
 function choose(t, i) {
-  if (S.phase !== 'playing' || S.paused || !mine(t)) return;
+  if (S.phase !== 'playing' || S.intro || S.paused || !mine(t)) return;
   const team = S.teams[t]; if (team.status !== 'active' || i < 0 || i > 2) return;
   team.selected = i; renderTeam(t);
 }
 function lock(t) {
-  if (S.phase !== 'playing' || S.paused || !mine(t)) return;
+  if (S.phase !== 'playing' || S.intro || S.paused || !mine(t)) return;
   const team = S.teams[t]; if (team.status !== 'active' || team.selected === null) return;
   const q = getQuestion(t); if (!q) return;
   Sfx.play('lock');
   resolve(t, team.selected === q.a ? 'correct' : 'wrong');
 }
 function resolve(t, result) {
-  if (S.phase !== 'playing') return;
+  if (S.phase !== 'playing' || S.intro) return;
   const team = S.teams[t]; if (team.status !== 'active' || !getQuestion(t)) return;
   Object.assign(team, { status:'feedback', result, remaining:0, advanceAt:Date.now() + CONFIG.FEEDBACK_MS, answered:team.index + 1 }); team.token++;
   if (S.online) netSend({ t:'res', s:t, qi:team.index, result, i:result === 'timeout' ? null : team.selected });
@@ -95,6 +119,7 @@ function applyResult(t, result) {
 }
 function onRes(m) {
   if (S.phase !== 'playing') return;
+  if (S.intro) { S.introPending.push(m); return; }
   const t = S.spectator ? m.s : other(S.me), team = S.teams[t]; if (!team || m.qi < team.answered) return;
   Object.assign(team, { answered:m.qi + 1, result:m.result, advanceAt:Date.now() + CONFIG.FEEDBACK_MS }); team.token++;
   if (S.spectator) Object.assign(team, { status:'feedback', selected:m.i ?? null, remaining:0 });
@@ -115,13 +140,31 @@ function finishGame(reason, w) {
   S.phase = 'over'; S.paused = null; stopClock();
   S.winner = w !== undefined ? w : S.hp.L === S.hp.R ? null : S.hp.L > S.hp.R ? 'L' : 'R';
   if (S.online && S.me === 'L') netSend({ t:'over', w:S.winner, reason });   // 同时 K.O. 时以 P1 的判定为准
+  scheduleResult(reason);
+  render();
+}
+function scheduleResult(reason) {
   S.resultReady = false;
   clearTimeout(S.finishTimer);
+  const ko = reason === 'ko' && !!S.winner;
+  if (ko && S.koWinner !== S.winner) {
+    // 若先收到对方的 over 消息，也按同一个胜者播放终结动作。
+    S.hp[other(S.winner)] = 0;
+    cinematicKO(S.winner, other(S.winner));
+  }
+  const wait = ko ? Math.max(0, S.koUntil - Date.now()) : Math.max(250, (S.visualUntil || 0) - Date.now());
   S.finishTimer = setTimeout(() => {
-    endPoses(); recordProgress(); render();
-    S.finishTimer = setTimeout(() => { S.resultReady = true; render(); }, reason === 'ko' ? 1200 : 900);
-  }, reason === 'ko' ? 1050 : 250);
-  render();
+    if (!ko) clearEffects(); // 清掉旧攻击的回调，保证平局 whiff 不被 guard 覆盖
+    endPoses(); render();
+    const ms = S.winner
+      ? Sprite.duration(CHARS[S.chars[S.winner]], 'win')
+      : Math.max(...TEAMS.map(t => Sprite.duration(CHARS[S.chars[t]], 'miss')));
+    // 等完整的正向胜利/挥空动作播完才弹结算，稍留时间展示最后一帧。
+    S.finishTimer = setTimeout(() => {
+      if (!S.resultRecorded) { recordProgress(); S.resultRecorded = true; }
+      S.resultReady = true; render();
+    }, Math.max(ko ? 1200 : 900, ms + 150));
+  }, wait);
 }
 // 一场结束：更新玩家的连胜和解锁。联机时玩家是自己这一侧；同屏对战时玩家是 P1（左边）。
 function recordProgress() {
@@ -131,13 +174,15 @@ function recordProgress() {
   S.unlockedNow = Progress.record(!S.winner ? 'draw' : S.winner === me ? 'win' : 'lose', S.perfectNow);
 }
 function endPoses() { const w = S.winner; if (!w) return TEAMS.forEach(t => pose(t, 'miss'));   // 平局：双方统一用挥空（流汗）画面
-  if (w) { Sfx.play('win', CHARS[S.chars[w]]); pose(w, 'win'); pose(other(w), S.hp[other(w)] === 0 ? 'ko' : 'miss'); } }
+  if (w) { Sfx.play('win', CHARS[S.chars[w]]); pose(w, 'win'); const o = other(w); if (S.hp[o] === 0) { if (fighter(o).dataset.pose !== 'ko') pose(o, 'ko'); } else pose(o, 'miss'); } }
 function onOver(m) {
+  if (S.phase === 'playing' && S.intro) { S.introPending.push(m); return; }
   if (S.phase === 'playing') return finishGame(m.reason, m.w);
   if (S.phase === 'over' && S.winner !== m.w) {
     S.winner = m.w;
     if (m.w && m.reason === 'ko') { S.hp[other(m.w)] = 0; S.hp[m.w] = Math.max(S.hp[m.w], CONFIG.DMG); renderHP(); }
-    endPoses(); render();
+    if (!S.resultReady) { clearEffects(); scheduleResult(m.reason); } else endPoses();
+    render();
   }
 }
 
@@ -152,6 +197,7 @@ function pauseGame(reason, by) {
 function resumeGame() {
   if (!S.paused) return;
   const d = Date.now() - S.pausedAt;
+  if (S.intro) S.introStartedAt += d;
   for (const t of TEAMS) { S.teams[t].deadline += d; S.teams[t].advanceAt += d; }
   S.paused = null; S.pausedAnims.forEach(a => { if (a.playState === 'paused') a.play(); }); S.pausedAnims = [];
   render();
@@ -160,7 +206,7 @@ function resumeGame() {
 // ---------- 离开 / 重来 ----------
 function resetBoard() {
   stopClock(); clearTimeout(S.finishTimer); clearTimeout(S.cdTimer); clearEffects();
-  Object.assign(S, { phase:'idle', starting:false, paused:null, winner:null, resultReady:false });
+  Object.assign(S, { phase:'idle', starting:false, paused:null, winner:null, resultReady:false, intro:false, introPending:[] });
 }
 function toMenu() {
   if (S.phase === 'playing' && S.paused !== 'left' && !S.spectator) Progress.breakStreak();   // 中途退出算断连胜

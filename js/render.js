@@ -20,6 +20,18 @@ function renderTeam(t) {
   const L = T[S.lang], team = S.teams[t], pad = $('#pad-' + t), bubble = fighter(t).querySelector('.bubble');
   pad.hidden = S.screen !== 'fight' || !viewer(t);
   if (!viewer(t)) { bubble.className = 'bubble ' + (team.result || ''); bubble.textContent = team.result ? L[team.result] : S.phase === 'playing' ? L.thinking : ''; return; }
+  if (S.intro) {
+    bubble.className = 'bubble'; bubble.textContent = '';
+    pad.classList.toggle('done', false);
+    pad.querySelector('.q').textContent = S.lang === 'zh' ? '准备战斗…' : 'Get ready…';
+    pad.querySelector('.progress').textContent = '';
+    pad.querySelector('.cat').textContent = '';
+    pad.querySelector('.feedback').textContent = '';
+    pad.querySelector('.opts').hidden = true;
+    const lockBtn = pad.querySelector('.lock');
+    lockBtn.hidden = S.spectator; lockBtn.disabled = true; lockBtn.textContent = L.lock;
+    return;
+  }
   const q = getQuestion(t);
   pad.classList.toggle('done', team.status === 'done');
   pad.querySelector('.progress').textContent = L.progress(Math.min(team.index + 1, S.order.length), S.order.length);
@@ -70,7 +82,7 @@ function renderSelect() {
     rb.textContent = !ctl ? (p && p.ready ? L.oppReady : L.oppPicking) : S.online && !opp ? L.waitBtn : p.ready ? L.unready : L.ready;
   }
   $('#cd').hidden = !S.starting;
-  $('#cd').textContent = S.countdown > 0 ? S.countdown : 'FIGHT!';
+  $('#cd').textContent = S.countdown > 0 ? S.countdown : 'READY';
 }
 function renderFight() {
   const L = T[S.lang], playing = S.phase === 'playing', over = S.phase === 'over';

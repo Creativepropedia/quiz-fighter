@@ -106,7 +106,7 @@ function onNet(m) {
 
 // 玩家回答老师的「现在打到哪了」
 function sendSync() {
-  if (S.phase === 'idle' || !S.me) return;
+  if (S.phase === 'idle' || !S.me || S.intro) return;
   const now = Date.now(), t = S.teams[S.me];
   netSend({ t:'sync', s:S.me, go:{ qv:QuestionEngine.VERSION, order:S.order, c:[S.chars.L, S.chars.R], n:[S.names.L, S.names.R] }, hp:S.hp, over:S.phase === 'over' ? { w:S.winner } : null, paused:S.paused,
     team:{ index:t.index, status:t.status, result:t.result, selected:t.status === 'feedback' ? t.selected : null, answered:t.answered, ms:Math.max(0, t.deadline - now), adv:Math.max(0, t.advanceAt - now) } });
@@ -118,7 +118,7 @@ function onSync(m, from) {
   if (S.phase === 'idle' && !S.starting) {
     installOrder(m.go.order); S.chars = { L:m.go.c[0], R:m.go.c[1] }; S.names = { L:m.go.n[0], R:m.go.n[1] };
     Object.values(S.chars).forEach(i => Sprite.preload(CHARS[i]));
-    startFight();
+    startFight({ skipIntro:true });
   }
   if (S.phase === 'idle' || !QuestionEngine.sameDeck(S.order, m.go.order)) return;
   const now = Date.now(), x = m.team;
