@@ -35,6 +35,8 @@ tools/make-sprites.py 把原始动作条处理成游戏用的素材
 1. 新建 `characters/<id>/`，放进 `character.json`（可以复制 `ah-chye` 的）。
 2. 没有素材时，`"sprite": null`，游戏会用 `palette` 的颜色画占位机器人。
 3. 有素材时，用 `tools/make-sprites.py` 生成动作图，或自己把图放进去并在 `character.json` 的 `sprite` 里写好。
+   - 动作条：洋红底 10 张，idle(6) dash(6) punch(5) kick(6) special(10) hit(3) down(7) whiff(4) win(6) intro(8)。每张的 `scale` = idle 站立帧高度 ÷ 该图站立帧高度；帧连在一起（如火球）用 `cuts` 手动切线。
+   - 头像：每个角色有一张设定图（`<名字>_Pixel_Sprite_Sheet.png`，下排是大头照）。在 spec 里写 `"portrait": {"file": "设定图.png", "box": [x0,y0,x1,y1]}`，从中切出 210×168 的头像（头发要完整）。没写 `portrait` 时才会从待机第一帧切。
 4. 把 `<id>` 加到 `characters/roster.json`。顺序就是选角页的顺序，不要改已有角色的顺序（联机时两台设备按顺序编号）。
 
 ## 数值（js/config.js）
