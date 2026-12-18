@@ -22,6 +22,8 @@ spec 例子：
     "intro":   {"file": "intro.png",   "frames": 8}      # 出场动作，可选；没有就不播放
   }
 }
+portrait（可选）：{"file": "设定图.png", "box": [x0,y0,x1,y1]}，从设定图里切大头照（宽:高 = 1.25，头发要完整），输出 210x168。
+cuts（可选）：帧和帧连在一起时（例如火球碰到下一帧），手动写每帧的切线 x 坐标，共 帧数+1 个，如 [0,209,...,图片宽度]。
 scale 怎么调：看输出的 preview.png，各动作里角色的大小要和 idle 差不多；偏大就调小，偏小就调大。
 原始图的背景是洋红色(#FF00FF)或已经透明都可以。脚的位置不用完全对齐，工具会自动对齐。
 """
@@ -59,12 +61,16 @@ def split(a, n):                                      # 在每个等分点附近
         idx = np.where(seg == seg.min())[0]; cuts.append(lo + int(idx[len(idx) // 2]))
     return cuts + [W]
 
-def build(a, n, scale, lying):
-    fg = a[..., 3] > 128; c = split(a, n); info = []
+def build(a, n, scale, lying, cuts=None):
+    fg = a[..., 3] > 128; c = cuts or split(a, n); info = []; own = None
+    if cuts:                                           # 手动切线：连在一起的火球等按「整块」归属于中心落在哪一格的那一帧，不会被切断
+        lab, m = ndi.label(ndi.binary_dilation(fg, iterations=4)); cx = ndi.center_of_mass(np.ones_like(lab), lab, range(1, m + 1))
+        own = np.array([-1] + [int(np.searchsorted(c, x[1]) - 1) for x in cx])[lab]
     for i in range(n):
-        sub = fg[:, c[i]:c[i + 1]]; ys = np.where(sub.any(axis=1))[0]; xs = np.where(sub.any(axis=0))[0]
+        lo, hi = (0, a.shape[1]) if own is not None else (c[i], c[i + 1])
+        sub = (fg & (own == i))[:, lo:hi] if own is not None else fg[:, lo:hi]; ys = np.where(sub.any(axis=1))[0]; xs = np.where(sub.any(axis=0))[0]
         y0, y1 = ys.min(), ys.max(); low = sub[y1 - int((y1 - y0) * .1):y1 + 1]
-        info.append(dict(x0=xs.min() + c[i], x1=xs.max() + c[i], y0=y0, y1=y1, back=np.where(low.any(axis=0))[0].min() + c[i], nom=(i + .5) * a.shape[1] / n))
+        info.append(dict(x0=xs.min() + lo, x1=xs.max() + lo, y0=y0, y1=y1, back=np.where(low.any(axis=0))[0].min() + lo, nom=(i + .5) * a.shape[1] / n))
     ground = float(np.percentile([d['y1'] for d in info], 75))
     for d in info:
         d['ox'] = scale * (d['x0'] - d['nom']) if lying else scale * (d['x0'] - d['back']) + REAR
@@ -73,7 +79,7 @@ def build(a, n, scale, lying):
     Wc = int(max(BASE_W, 2 * (max(abs(left), abs(right)) + 8))); Wc += Wc % 2
     cw, ch = int(Wc * DOWNSCALE), int(H * DOWNSCALE); strip = Image.new('RGBA', (cw * n, ch))
     for k, d in enumerate(info):
-        fr = Image.fromarray(a[d['y0']:d['y1'] + 1, d['x0']:d['x1'] + 1]); fr = fr.resize((max(1, round(fr.width * scale)), max(1, round(fr.height * scale))), Image.LANCZOS)
+        src = a if own is None else np.where((own == k)[..., None], a, 0).astype(np.uint8); fr = Image.fromarray(src[d['y0']:d['y1'] + 1, d['x0']:d['x1'] + 1]); fr = fr.resize((max(1, round(fr.width * scale)), max(1, round(fr.height * scale))), Image.LANCZOS)
         cell = Image.new('RGBA', (Wc, H)); cell.alpha_composite(fr, (int(round(Wc / 2 + d['ox'])), int(round(d['oy']))))
         if d['oy'] < 0: print('  ! 角色顶部超出格子，请把 scale 调小')
         strip.paste(cell.resize((cw, ch), Image.LANCZOS), (k * cw, 0))
@@ -83,7 +89,7 @@ def main(spec_path):
     spec = json.load(open(spec_path)); root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     out = os.path.join(root, 'characters', spec['id']); os.makedirs(out, exist_ok=True); raw = spec['raw']; strips = {}; meta = {}
     for name, s in spec['sheets'].items():
-        strip, ratio = build(load(os.path.join(raw, s['file'])), s['frames'], s.get('scale', 1), name == 'down')
+        strip, ratio = build(load(os.path.join(raw, s['file'])), s['frames'], s.get('scale', 1), name == 'down', s.get('cuts'))
         q = strip.quantize(colors=128, method=Image.FASTOCTREE, dither=Image.NONE); q.save(os.path.join(out, name + '.png'), optimize=True)
         strips[name] = strip; meta[name] = (s['frames'], round(ratio, 4)); print(name, s['frames'], '帧', 'ratio', round(ratio, 2))
     actions = {}
@@ -92,9 +98,14 @@ def main(spec_path):
         n, ratio = meta[sheet]; d = {'file': sheet + '.png', 'frames': n, 'ratio': ratio, 'dur': dur, 'mode': mode}
         if frm is not None: d.update({'from': frm, 'count': cnt})
         actions[act] = d
-    if 'idle' in strips:                                # 头像：待机第一帧的上半身
+    pt = spec.get('portrait')                           # 头像：优先用设定图里的大头照（file + box=[x0,y0,x1,y1]），否则退回待机第一帧
+    if pt:
+        im = Image.fromarray(load(os.path.join(raw, pt['file']))).crop(pt['box']).resize((210, 168), Image.LANCZOS)
+        im.quantize(colors=96, method=Image.FASTOCTREE, dither=Image.NONE).save(os.path.join(out, 'portrait.png'), optimize=True)
+    elif 'idle' in strips:                                # 头像：待机第一帧的上半身
         f = strips['idle']; cw = f.width // spec['sheets']['idle']['frames']
-        f.crop((int(cw * .04), int(f.height * .25), int(cw * .96), int(f.height * .25) + int(cw * .92 / 1.25))).convert('RGBA').quantize(colors=96, method=Image.FASTOCTREE, dither=Image.NONE).save(os.path.join(out, 'portrait.png'), optimize=True)
+        top = max(0, f.crop((0, 0, cw, f.height)).getchannel('A').getbbox()[1] - int(cw * .03))   # 从头顶（含头发）往下切
+        f.crop((int(cw * .04), top, int(cw * .96), top + int(cw * .92 / 1.25))).convert('RGBA').quantize(colors=96, method=Image.FASTOCTREE, dither=Image.NONE).save(os.path.join(out, 'portrait.png'), optimize=True)
     cj = os.path.join(out, 'character.json'); data = json.load(open(cj)) if os.path.exists(cj) else {}
     data['sprite'] = {'scale': round(H / 480, 5), 'poses': POSES, 'actions': actions}
     json.dump(data, open(cj, 'w'), ensure_ascii=False, indent=1); print('已写入', cj)
