@@ -34,7 +34,7 @@
    "idle": {
     "file": "idle.png",
     "frames": 6,
-    "ratio": 1.0677,
+    "ratio": 1.0,
     "dur": 0.85,
     "mode": "pingpong"
    },
