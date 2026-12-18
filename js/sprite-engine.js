@@ -14,14 +14,63 @@ const Sprite = (() => {
     const p = Object.keys(slow).find(p => actionName(c, p) === name);
     return p ? slow[p] : 1;
   }
-  function layer(c, name, a) {
+  // 平局使用独立的 Whiff 图层，完全不经过普通答错时的 miss 映射。
+  const DRAW_MS = 1600;
+  const drawLoaded = new WeakMap(), drawPromises = new WeakMap();
+  const validDraw = a => a && typeof a.file === 'string' && a.file.length && Number.isInteger(a.frames) && a.frames >= 1 && Number(a.ratio) > 0;
+  const isWhiffFile = f => /(?:^|\/)(whiff|miss|wrong|draw)\.(png|webp|gif|jpe?g)$/i.test(f || '');
+  function declaredDraw(c) {
+    const actions = c?.sprite?.actions || {}, poses = c?.sprite?.poses || {};
+    const entries = Object.entries(actions);
+    // 标准动作名优先：即使某角色把 miss 错绑到 idle，也不影响平局。
+    const named = ['whiff','draw','miss','wrong'].flatMap(n => entries.filter(([k]) => k.toLowerCase() === n));
+    const byFile = entries.filter(([,a]) => isWhiffFile(a?.file));
+    const reserved = /^(idle|guard|dash|punch|jab|kick|hit|hurt|launch|down|ko|win|victory|intro|special)$/i;
+    const mapped = [poses.whiff, poses.miss, poses.draw].filter(n => n && !reserved.test(n) && ![poses.guard,poses.jab,poses.kick,poses.hurt,poses.win,poses.ko,poses.special,poses.intro,poses.dash,poses.launch].includes(n)).map(n => [n,actions[n]]);
+    return [...named, ...byFile, ...mapped].find(([,a]) => validDraw(a) && !reserved.test(a.file.split('/').pop().replace(/\.[^.]+$/, '')))?.[1] || null;
+  }
+  function drawAction(c) { return drawLoaded.has(c) ? drawLoaded.get(c) : declaredDraw(c); }
+  function probe(c, file) {
+    return new Promise(resolve => {
+      const img = new Image();
+      img.onload = () => resolve(img); img.onerror = () => resolve(null);
+      img.src = url(c, file);
+    });
+  }
+  // 倒数时仅检查本场角色；缺少配置但已有标准 whiff.png 时，按约定的 4 帧自动补齐。
+  function prepareDraw(c) {
+    if (!c?.sprite) return Promise.resolve(null);
+    if (drawPromises.has(c)) return drawPromises.get(c);
+    const pending = (async () => {
+      const a = declaredDraw(c);
+      if (a) {
+        const img = await probe(c, a.file);
+        if (img) {
+          const ratio = img.naturalWidth && img.naturalHeight ? img.naturalWidth / a.frames / img.naturalHeight : a.ratio;
+          const ready = { ...a, ratio };
+          drawLoaded.set(c, ready); return ready;
+        }
+      }
+      if (a?.file !== 'whiff.png') {
+        const img = await probe(c, 'whiff.png');
+        if (img?.naturalWidth && img?.naturalHeight) {
+          const ready = { file:'whiff.png', frames:4, ratio:img.naturalWidth / 4 / img.naturalHeight, dur:DRAW_MS/1000, mode:'once' };
+          drawLoaded.set(c, ready); return ready;
+        }
+      }
+      drawLoaded.set(c, null); return null;
+    })();
+    drawPromises.set(c, pending); return pending;
+  }
+  function layer(c, name, a, posesOverride) {
     const N = a.frames, cnt = a.count || N, from = a.from || 0, mode = a.mode || 'once';
-    const poses = [...new Set([...Object.keys(c.sprite.poses || {}), ...Object.keys(aliases)])].filter(p => actionName(c, p) === name).join(' ');
+    const poses = posesOverride ?? [...new Set([...Object.keys(c.sprite.poses || {}), ...Object.keys(aliases)])].filter(p => actionName(c, p) === name).join(' ');
     const x0 = -from / N * 100, x1 = -(from + cnt - (mode === 'loop' ? 0 : 1)) / N * 100;
     return `<div class="act m-${mode}${name === 'idle' ? ' on' : ''}" data-a="${name}" data-p="${poses}" style="--r:${a.ratio};--N:${N};--cnt:${cnt};--dur:${a.dur * rate(c, name)}s;--from:${x0}%;--to:${x1}%;--src:url(${url(c, a.file)})"><i class="sprs"></i></div>`;
   }
   return {
     duration(c, pose) {
+      if (pose === 'draw') return drawAction(c) ? DRAW_MS : 0;
       const name = actionName(c, pose), a = c?.sprite?.actions?.[name];
       return a ? Math.round((Number(a.dur) || 0) * rate(c, name) * 1000) : 0;
     },
@@ -34,11 +83,34 @@ const Sprite = (() => {
       w.querySelectorAll('.act.on').forEach(x => x.classList.remove('on'));
       void w.offsetWidth; if (t) t.classList.add('on');
     },
+    // 平局结算：每个角色都使用独立图层，以统一 1.6 秒从头播放一次，停在最后帧。
+    showDraw(f, c) {
+      const w = f.querySelector('.sprw'), a = drawAction(c);
+      if (!w || !a) {
+        console.warn('[Money Battle] Whiff 素材缺失或无法加载:', c?.id);
+        this.show(f, 'guard'); return false;
+      }
+      const old = w.querySelector('.act[data-a="__draw_whiff"]');
+      if (old) old.remove();
+      w.insertAdjacentHTML('beforeend', layer(c, '__draw_whiff', { ...a, dur:DRAW_MS/1000, mode:'once' }, 'draw'));
+      const target = w.querySelector('.act[data-a="__draw_whiff"]');
+      if (!target) return false;
+      w.querySelectorAll('.act.on').forEach(x => x.classList.remove('on'));
+      void w.offsetWidth; target.classList.add('on'); return true;
+    },
+    // 可选：通过 window.__game.Sprite.auditDraw(window.__game.CHARS) 检查全部角色的平局素材。
+    async auditDraw(chars) {
+      const rows = await Promise.all(chars.map(async c => {
+        const a = await prepareDraw(c);
+        return { character:c.id, file:a?.file || '未找到', frames:a?.frames ?? 0, status:a ? 'OK' : '缺少/无法加载 Whiff' };
+      }));
+      console.table(rows); return rows;
+    },
     // 只预加载这个角色的动作图（开战倒数时调用）
     preload(c) {
       if (!c.sprite) return Promise.resolve();
       const files = [...new Set(Object.values(c.sprite.actions).map(a => a.file))];
-      return Promise.all(files.map(f => new Promise(r => { const i = new Image(); i.onload = i.onerror = r; i.src = url(c, f); })));
+      return Promise.all([...files.map(f => new Promise(r => { const i = new Image(); i.onload = i.onerror = r; i.src = url(c, f); })), prepareDraw(c)]);
     },
   };
 })();

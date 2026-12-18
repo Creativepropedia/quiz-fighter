@@ -158,12 +158,12 @@ function scheduleResult(reason) {
     endPoses(); render();
     const ms = S.winner
       ? Sprite.duration(CHARS[S.chars[S.winner]], 'win')
-      : Math.max(...TEAMS.map(t => Sprite.duration(CHARS[S.chars[t]], 'miss')));
+      : Math.max(...TEAMS.map(t => Sprite.duration(CHARS[S.chars[t]], 'draw')));
     // 等完整的正向胜利/挥空动作播完才弹结算，稍留时间展示最后一帧。
     S.finishTimer = setTimeout(() => {
       if (!S.resultRecorded) { recordProgress(); S.resultRecorded = true; }
       S.resultReady = true; render();
-    }, Math.max(ko ? 1200 : 900, ms + 150));
+    }, S.winner ? Math.max(ko ? 1200 : 900, ms + 150) : Math.max(1900, ms + 300));
   }, wait);
 }
 // 一场结束：更新玩家的连胜和解锁。联机时玩家是自己这一侧；同屏对战时玩家是 P1（左边）。
@@ -173,7 +173,7 @@ function recordProgress() {
   S.perfectNow = answered > 0 && S.stats[me].bad === 0;      // 满分 = 这一场没有答错、没有超时
   S.unlockedNow = Progress.record(!S.winner ? 'draw' : S.winner === me ? 'win' : 'lose', S.perfectNow);
 }
-function endPoses() { const w = S.winner; if (!w) return TEAMS.forEach(t => pose(t, 'miss'));   // 平局：双方统一用挥空（流汗）画面
+function endPoses() { const w = S.winner; if (!w) return TEAMS.forEach(t => { const f = fighter(t); f.dataset.pose = 'draw'; Sprite.showDraw(f, CHARS[S.chars[t]]); });   // 平局：统一完整播放各自的 Whiff
   if (w) { Sfx.play('win', CHARS[S.chars[w]]); pose(w, 'win'); const o = other(w); if (S.hp[o] === 0) { if (fighter(o).dataset.pose !== 'ko') pose(o, 'ko'); } else pose(o, 'miss'); } }
 function onOver(m) {
   if (S.phase === 'playing' && S.intro) { S.introPending.push(m); return; }
