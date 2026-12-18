@@ -16,7 +16,19 @@ const viewer = t => mine(t) || S.spectator;      // 这一边的作答面板是�
 const armedAt = {};
 const isArmed = k => Date.now() - (armedAt[k] || 0) < 3000;
 function armed(k) { if (isArmed(k)) { armedAt[k] = 0; return true; } armedAt[k] = Date.now(); setTimeout(render, 3100); render(); return false; }
-function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
-const newOrder = () => shuffle(BANK.map((_, i) => i)).slice(0, Math.min(CONFIG.ROUNDS, BANK.length));
-function getQuestion(t) { const tm = S.teams[t]; return tm.index < S.order.length ? BANK[S.order[tm.index]] : null; }
+// V2: S.order stores complete questions, not just indices. P1 supplies this deck.
+const newOrder = () => QuestionEngine.create(CONFIG.ROUNDS);
+function installOrder(deck) {
+  if (!QuestionEngine.isDeck(deck)) return false;
+  S.order = deck;
+  if (!S.spectator) QuestionEngine.remember(deck);
+  return true;
+}
+function getQuestion(t) { return S.order[S.teams[t].index] || null; }
+let questionVersionWarned = false;
+function warnQuestionVersion() {
+  if (questionVersionWarned) return;
+  questionVersionWarned = true;
+  alert(S.lang === 'zh' ? '题库版本不一致。请所有玩家和老师刷新游戏，使用同一最新版后重新进房。' : 'Question-bank versions differ. All players and the teacher should refresh to the latest game and rejoin.');
+}
 function go(screen) { S.screen = screen; render(); }

@@ -3,6 +3,7 @@ function pick(t, c) { const p = pickOf(t); if (!canControl(t) || !p || p.ready |
 function ready(t) {
   const p = pickOf(t); if (!canControl(t) || !p || S.starting) return;
   if (S.online && !oppPeer()) return;
+  if (S.online && oppPeer().qv !== QuestionEngine.VERSION) return warnQuestionVersion();
   S.pick[t].ready = !S.pick[t].ready;
   if (S.online) sendHello();
   render(); maybeStart();
@@ -12,12 +13,14 @@ function maybeStart() {
   const a = pickOf('L'), b = pickOf('R');
   if (!a || !b || !a.ready || !b.ready) return;
   if (S.online && S.me !== 'L') return;           // 联机时由 P1 的设备发出开战
-  const m = { t:'go', order:newOrder(), c:[a.c, b.c], n:[S.names.L, S.names.R] };
+  if (S.online && oppPeer()?.qv !== QuestionEngine.VERSION) return warnQuestionVersion();
+  const m = { t:'go', qv:QuestionEngine.VERSION, order:newOrder(), c:[a.c, b.c], n:[S.names.L, S.names.R] };
   if (S.online) netSend(m);
   beginCountdown(m);
 }
 function beginCountdown(m) {
-  S.starting = true; S.order = m.order; S.chars = { L:m.c[0], R:m.c[1] };
+  if (m.qv !== QuestionEngine.VERSION || !installOrder(m.order)) { warnQuestionVersion(); return; }
+  S.starting = true; S.chars = { L:m.c[0], R:m.c[1] };
   if (S.online) S.names = { L:m.n[0], R:m.n[1] };
   S.countdown = CONFIG.COUNTDOWN; render(); Sfx.play('count');
   Object.values(S.chars).forEach(i => Sprite.preload(CHARS[i]));   // 只预加载这一场用到的两个角色
@@ -167,4 +170,4 @@ function toSelect() {
   if (S.online) { sendHello(); updateRoles(); }
   go('select');
 }
-function restartLocal() { Progress.breakStreak(); stopClock(); clearTimeout(S.finishTimer); S.order = newOrder(); startFight(); }
+function restartLocal() { Progress.breakStreak(); stopClock(); clearTimeout(S.finishTimer); installOrder(newOrder()); startFight(); }

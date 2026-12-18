@@ -6,6 +6,11 @@ const CAT = {
   profit:{ zh: '利润计算', en: 'Profit' },
   risk:  { zh: '风险判断', en: 'Risk' },
   solve: { zh: '解决问题', en: 'Problem Solving' },
+  scam: { zh: '防诈骗', en: 'Scam Prevention' },
+  invest: { zh: '投资基础', en: 'Investing Basics' },
+  bank: { zh: '银行与电子钱包', en: 'Banking & E-wallets' },
+  credit: { zh: '借贷与信用', en: 'Credit & Debt' },
+  inflation: { zh: '通货膨胀', en: 'Inflation' },
 };
 
 // [类别, 正确选项索引, [中文题目, [A,B,C], 中文解释], [English question, [A,B,C], explanation]]
@@ -95,20 +100,20 @@ const RAW = [
   ['profit',2,['三天卖饮料收入 RM40、RM55、RM45，总成本 RM60，利润多少？',['RM140','RM200','RM80'],'RM140 − RM60 = RM80。'],
     ['Drink sales over 3 days: RM40, RM55, RM45. Total cost RM60. What is the profit?',['RM140','RM200','RM80'],'RM140 − RM60 = RM80.']],
 
-  ['risk',2,['陌生人私讯："投资 RM100，一周变 RM500！"你应该？',['马上投资','先投一点试试','很可能是诈骗，不理会并告诉家人'],'保证高回报几乎都是诈骗。'],
-    ['A stranger messages you: "Invest RM100, get RM500 in a week!" What should you do?',['Invest now','Try a small amount first','Likely a scam; ignore it and tell your family'],'Guaranteed high returns are almost always scams.']],
+  ['risk',2,['陌生人私讯："投资 RM100，一周变 RM500！"你应该？',['马上投资','先投一点试试','很可能是诈骗，不理会并告诉家人'],'保证极高短期回报是诈骗警讯，应独立核实。'],
+    ['A stranger messages you: "Invest RM100, get RM500 in a week!" What should you do?',['Invest now','Try a small amount first','Likely a scam; ignore it and tell your family'],'Extreme guaranteed short-term returns are a scam warning sign; verify independently.']],
   ['risk',0,['"不要把鸡蛋放在同一个篮子里"是什么意思？',['分散风险','鸡蛋容易破','只投资一种东西'],'分散投资，避免一次全部损失。'],
     ['What does "don\'t put all your eggs in one basket" mean?',['Spread your risk','Eggs break easily','Invest in only one thing'],'Spread it out so you don\'t lose everything at once.']],
-  ['risk',2,['一般来说，回报越高的投资？',['和风险无关','风险越低','风险越高'],'高回报通常伴随高风险。'],
-    ['Generally, an investment with higher returns has…',['No link to risk','Lower risk','Higher risk'],'Higher returns usually come with higher risk.']],
+  ['risk',2,['一般来说，回报越高的投资？',['和风险无关','风险越低','风险越高'],'较高的潜在回报通常伴随较高风险。'],
+    ['Generally, an investment with higher returns has…',['No link to risk','Lower risk','Higher risk'],'Higher potential returns usually come with higher risk.']],
   ['risk',1,['有人说你中奖了，要你的银行密码或 TAC 才能领奖，怎么办？',['给他','绝对不给，这是诈骗','只给一半'],'银行密码和 TAC 绝对不能给任何人。'],
     ['Someone says you won a prize and asks for your bank password or TAC to claim it. What do you do?',['Give it','Never give it; this is a scam','Give only half of it'],'Never share your bank password or TAC with anyone.']],
   ['risk',0,['借钱给朋友前，较好的做法是？',['只借自己承受得起的金额，并讲清楚还款时间','借出全部储蓄','什么都不讲清楚'],'借钱要量力而为，并说清楚条件。'],
     ['Before lending money to a friend, what is a better approach?',['Lend only what you can afford and agree on when to repay','Lend all your savings','Agree on nothing'],'Lend within your means and be clear about terms.']],
   ['risk',0,['在网上买二手手机，哪种做法较安全？',['当面验货后再付款','先全额转账给陌生卖家','看照片就买'],'验货后再付款能避免被骗。'],
     ['Buying a used phone online, which is safer?',['Check the phone in person before paying','Transfer full payment to a stranger first','Buy based on photos only'],'Checking before paying protects you from scams.']],
-  ['risk',1,['手机保险或保修的作用是什么？',['让手机不会坏','手机坏了时减少损失','完全是浪费钱'],'保险是转移风险、减少损失。'],
-    ['What does phone insurance or a warranty do?',['Stops the phone from breaking','Reduces your loss if it breaks','Wastes money'],'Insurance reduces your loss when something goes wrong.']],
+  ['risk',1,['手机保险或保修的作用是什么？',['让手机不会坏','手机坏了时减少损失','完全是浪费钱'],'保险或保修可按约定条款减少部分损失。'],
+    ['What does phone insurance or a warranty do?',['Stops the phone from breaking','Reduces your loss if it breaks','Wastes money'],'Insurance or a warranty can reduce certain losses subject to terms.']],
   ['risk',1,['朋友推荐一个计划：先付入会费，再靠拉人加入赚佣金。这是？',['稳赚不赔','很可能是金字塔骗局，要小心','应该马上拉家人加入'],'靠拉人头赚钱是典型的金字塔骗局。'],
     ['A friend recommends a plan: pay a joining fee, then earn by recruiting people. This is…',['A sure win','Likely a pyramid scheme; be careful','Something to get your family into now'],'Earning by recruiting people is a classic pyramid scheme.']],
 
@@ -120,8 +125,8 @@ const RAW = [
     ['You want a RM240 game console. You get RM40 a week and spend RM25. How many weeks to save enough?',['6 weeks','16 weeks','10 weeks'],'You save RM15 a week; RM240 ÷ RM15 = 16 weeks.']],
   ['solve',1,['发现这个月零食花太多，有效的方法是？',['不理它','设定每周零食上限并记账','改用家人的钱买'],'设上限加记账，才能控制开销。'],
     ['You spent too much on snacks this month. What works?',['Ignore it','Set a weekly snack limit and track it','Use your family\'s money instead'],'A limit plus tracking keeps spending in check.']],
-  ['solve',1,['摊位的饮料卖不完，明天就会坏，收摊前怎么做？',['全部倒掉','打折卖出，减少损失','涨价'],'打折卖出至少能回收部分成本。'],
-    ['Your stall\'s drinks won\'t sell out and will spoil tomorrow. Before closing?',['Throw them all away','Sell them at a discount to cut losses','Raise the price'],'Selling at a discount recovers some of the cost.']],
+  ['solve',1,['摊位饮料仍安全可售，但明天会坏，收摊前怎么做？',['全部倒掉','打折卖出，减少损失','涨价'],'打折卖出至少能回收部分成本。'],
+    ['Your stall\'s drinks are still safe, but will spoil tomorrow. Before closing?',['Throw them all away','Sell them at a discount to cut losses','Raise the price'],'Selling at a discount recovers some of the cost.']],
   ['solve',0,['两份兼职，哪份赚得多？',['固定 RM45','每小时 RM8，做 5 小时','一样多'],'RM8 × 5 = RM40，少于 RM45。'],
     ['Two part-time jobs. Which pays more?',['Fixed RM45','RM8 an hour for 5 hours','The same'],'RM8 × 5 = RM40, less than RM45.']],
   ['solve',2,['4 人平分披萨 RM46 和饮料 RM10，每人付多少？',['RM12','RM16','RM14'],'(RM46 + RM10) ÷ 4 = RM14。'],
@@ -129,4 +134,6 @@ const RAW = [
   ['solve',1,['存钱去旅行的目标太大，存不下去，怎么办？',['放弃','拆成每周的小目标','借钱去'],'把大目标拆小，更容易坚持。'],
     ['Your travel savings goal feels too big to reach. What should you do?',['Give up','Break it into weekly mini goals','Borrow money to go'],'Small goals are easier to keep.']],
 ];
-const BANK = RAW.map(([c, a, zh, en]) => ({ c, a, zh: { q: zh[0], o: zh[1], e: zh[2] }, en: { q: en[0], o: en[1], e: en[2] } }));
+// Original 56 questions retained, with difficulty and template tags for smart sampling.
+const ORIGINAL_META = [["weekly-save",1],["goal-gap",1],["habit",1],["simple-interest",2],["liquidity",1],["save-share",1],["habit",1],["goal-gap",2],["needs-wants",1],["unit-price",2],["delayed-purchase",1],["discount-price",1],["bulk-spoil",2],["discount-price",2],["subscription-year",1],["delayed-purchase",1],["budget-percent",2],["budget-percent",2],["adjust-budget",1],["daily-limit",2],["budget-left",2],["expense-tracking",1],["fixed-cost",1],["budget-left",2],["market-test",1],["batch-cost",1],["revenue-v-profit",1],["quality",1],["profit-unit",1],["market-test",1],["market-test",1],["value-proposition",2],["profit-batch",2],["profit-batch",1],["break-even",3],["profit-margin",3],["unsold-stock",3],["loss-amount",1],["discount-margin",2],["profit-batch",2],["scam-return",1],["diversification",1],["investment-risk",1],["scam-code",1],["risk-capacity",2],["risk-awareness",1],["coverage",1],["scam-upfront",2],["plan",1],["repair-savings",1],["goal-gap",2],["adjust-budget",2],["unsold-stock",2],["hourly-pay",2],["split-bill",1],["goal",1]];
+const BANK = RAW.map(([c,a,zh,en],i)=>({id:'original-'+(i+1),family:ORIGINAL_META[i][0],d:ORIGINAL_META[i][1],c,a,zh:{q:zh[0],o:zh[1],e:zh[2]},en:{q:en[0],o:en[1],e:en[2]}}));

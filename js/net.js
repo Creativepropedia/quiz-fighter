@@ -23,7 +23,7 @@ async function wireOpen(room, onMsg) {
   }
 }
 const netSend = m => { if (wire) wire.send({ ...m, id:S.id }); };
-const sendHello = () => { const p = S.pick[S.me || 'L']; netSend({ t:'hello', name:S.name, ts:S.joinedAt, c:p.c, ready:p.ready, f:S.phase === 'playing', spec:S.spectator }); };
+const sendHello = () => { const p = S.pick[S.me || 'L']; netSend({ t:'hello', qv:QuestionEngine.VERSION, name:S.name, ts:S.joinedAt, c:p.c, ready:p.ready, f:S.phase !== 'idle', spec:S.spectator }); };
 
 function roster() {
   const now = Date.now(), list = S.spectator ? [] : [{ id:S.id, name:S.name, ts:S.joinedAt, me:true }];   // 老师不算玩家
@@ -74,9 +74,12 @@ function onNet(m) {
   if (!m || m.id === S.id || !S.online) return;
   if (m.t === 'hello') {
     const isNew = !S.peers[m.id];
-    S.peers[m.id] = { name:m.name, ts:m.ts, c:m.c, ready:m.ready, f:m.f, spec:m.spec, seen:Date.now() };
+    S.peers[m.id] = { name:m.name, ts:m.ts, c:m.c, ready:m.ready, f:m.f, spec:m.spec, qv:m.qv, seen:Date.now() };
     if (isNew) sendHello();
-    if (S.spectator && !m.spec && m.f && S.phase === 'idle' && !S.starting) netSend({ t:'ask' });   // 老师中途进来：向正在比赛的玩家要当前战况
+    if (S.spectator && !m.spec) {                 // 老师：中途进来就向玩家要当前战况；一局结束后玩家回选角，老师跟着回去
+      if (m.f && S.phase === 'idle' && !S.starting) netSend({ t:'ask' });
+      else if (!m.f && S.phase === 'over') { resetBoard(); go('select'); }
+    }
     updateRoles();
     if (S.screen === 'select') { render(); maybeStart(); }
     return;
@@ -105,18 +108,19 @@ function onNet(m) {
 function sendSync() {
   if (S.phase === 'idle' || !S.me) return;
   const now = Date.now(), t = S.teams[S.me];
-  netSend({ t:'sync', s:S.me, go:{ order:S.order, c:[S.chars.L, S.chars.R], n:[S.names.L, S.names.R] }, hp:S.hp, over:S.phase === 'over' ? { w:S.winner } : null, paused:S.paused,
+  netSend({ t:'sync', s:S.me, go:{ qv:QuestionEngine.VERSION, order:S.order, c:[S.chars.L, S.chars.R], n:[S.names.L, S.names.R] }, hp:S.hp, over:S.phase === 'over' ? { w:S.winner } : null, paused:S.paused,
     team:{ index:t.index, status:t.status, result:t.result, selected:t.status === 'feedback' ? t.selected : null, answered:t.answered, ms:Math.max(0, t.deadline - now), adv:Math.max(0, t.advanceAt - now) } });
 }
 // 老师收到玩家的战况：第一份用来开局，之后每个玩家各补自己这一队的进度
 function onSync(m, from) {
   const t = m.s; if (!TEAMS.includes(t)) return;
+  if (m.go?.qv !== QuestionEngine.VERSION || !QuestionEngine.isDeck(m.go.order)) return warnQuestionVersion();
   if (S.phase === 'idle' && !S.starting) {
-    S.order = m.go.order; S.chars = { L:m.go.c[0], R:m.go.c[1] }; S.names = { L:m.go.n[0], R:m.go.n[1] };
+    installOrder(m.go.order); S.chars = { L:m.go.c[0], R:m.go.c[1] }; S.names = { L:m.go.n[0], R:m.go.n[1] };
     Object.values(S.chars).forEach(i => Sprite.preload(CHARS[i]));
     startFight();
   }
-  if (S.phase === 'idle') return;
+  if (S.phase === 'idle' || !QuestionEngine.sameDeck(S.order, m.go.order)) return;
   const now = Date.now(), x = m.team;
   Object.assign(S.teams[t], { index:x.index, status:x.status, result:x.result, selected:x.selected, answered:x.answered, deadline:now + x.ms, advanceAt:now + x.adv, remaining:Math.ceil(x.ms / 1000) });
   for (const k of TEAMS) S.hp[k] = Math.min(S.hp[k], m.hp[k]);
