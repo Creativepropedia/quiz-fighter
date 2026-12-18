@@ -47,7 +47,9 @@ def load(path):
     im = Image.open(path).convert('RGBA'); a = np.array(im)
     if (a[..., 3] < 255).mean() < 0.01:              # 不透明 → 按洋红抠背景
         r, g, b = [a[..., i].astype(int) for i in range(3)]
-        a[..., 3] = np.where(np.minimum(r, b) - g > 45, 0, 255).astype(np.uint8)
+        loose = np.minimum(r, b) - g > 45; strict = (r > 200) & (b > 200) & (g < 80)           # 洋红边缘 / 纯洋红背景
+        bg = strict | (loose & ndi.binary_dilation(strict, iterations=3))                       # 抠纯洋红背景 + 它旁边 3 像素内的洋红边缘；粉红衣服离纯洋红远，不会被抠
+        a[..., 3] = np.where(bg, 0, 255).astype(np.uint8)
     lab, n = ndi.label(a[..., 3] > 0)                 # 去掉小杂点
     if n:
         sz = ndi.sum(np.ones_like(lab), lab, range(1, n + 1)); keep = [i + 1 for i, v in enumerate(sz) if v >= 60]
