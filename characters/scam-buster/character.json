@@ -16,7 +16,7 @@
   "hair": 4
  },
  "sprite": {
-  "scale": 1.16667,
+  "scale": 0.9528,
   "poses": {
    "guard": "idle",
    "dash": "dash",
