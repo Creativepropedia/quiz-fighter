@@ -11,7 +11,7 @@
   --gx:max(14px,env(safe-area-inset-left,0px)); --gr:max(14px,env(safe-area-inset-right,0px)); --gb:max(14px,env(safe-area-inset-bottom,0px));
 }
 [hidden]{display:none!important}
-html,body{height:100%;overflow:hidden}
+html,body{height:100%;margin:0;overflow:hidden}
 body{background:var(--sky-top);color:var(--fg);font-family:var(--font);
   touch-action:manipulation;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
 button{font:inherit;color:inherit;cursor:pointer}
@@ -259,3 +259,40 @@ button:disabled{cursor:default}
 #endBar .ghost{background:var(--panel)}
 @keyframes winIn{from{opacity:0;transform:scale(.4) translateY(-20px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.winBanner{animation:none}}
+
+/* ---- 手机适配 ---- */
+/* 竖屏：人物缩小并拉开距离，特效和文字跟着缩小，把空间留给战斗画面 */
+@media (max-width:820px) and (orientation:portrait){
+  .fighter{height:44%;max-width:38%} .fighter.L{left:3%} .fighter.R{right:8%}
+  .bubble{font-size:13px;padding:2px 9px}
+  .spark{width:clamp(56px,16vw,90px)} .spark.big{width:clamp(90px,26vw,150px)}
+  .num{font-size:clamp(20px,6vw,30px)} .tag{font-size:clamp(16px,5vw,24px)}
+  .combo{font-size:clamp(15px,4.6vw,24px)} .announce{font-size:clamp(40px,14vw,80px)}
+  #ovTitle{font-size:clamp(30px,10vw,60px);-webkit-text-stroke-width:2px} #ovSub{font-size:clamp(13px,3.8vw,18px)}
+  .winBanner{top:4%}
+  .opt{min-height:36px;padding:3px 8px} .lock{min-height:40px;font-size:clamp(15px,4vw,20px)}
+  #endBar .big{font-size:clamp(16px,4.4vw,22px);min-height:48px;padding:0 14px} #endBar .ghost{min-height:48px;padding:0 12px;font-size:15px}
+}
+/* 横屏手机（高度不够）：面板改成左右两栏——左边题目+确认键，右边三个选项——整体压低，确认键一定在屏幕内 */
+@media (max-height:520px){
+  #scr-fight{grid-template-rows:auto minmax(60px,1fr) auto}
+  .hud{padding-top:max(4px,env(safe-area-inset-top,0px));padding-bottom:2px;gap:8px}
+  .hpname{font-size:15px} .hpnum{font-size:11px} .hpbar{height:14px} .teamTimer{font-size:16px;padding:2px 6px}
+  #round{font-size:12px;white-space:nowrap} #roomTag{display:none} .mid{flex-direction:column;gap:2px;transform:scale(.92);transform-origin:top} .tool{font-size:12px;padding:3px 8px}
+  .fighter{height:76%;bottom:6%} .fighter.L{left:12%} .fighter.R{right:12%}
+  .bubble{font-size:12px;padding:1px 8px}
+  .announce{font-size:clamp(36px,16vh,70px)} .combo{font-size:16px}
+  #ovTitle{font-size:clamp(28px,13vh,56px);-webkit-text-stroke-width:2px} #ovSub{font-size:14px}
+  .winBanner{top:2%;gap:4px}
+  .bottom{padding-bottom:max(6px,env(safe-area-inset-bottom,0px));gap:8px}
+  .pad,#scr-fight.online .pad{width:calc(50% - 4px);display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr);column-gap:8px;row-gap:3px;
+    grid-template-rows:auto auto 1fr auto;padding:5px 8px;border-width:2px;border-radius:10px}
+  #scr-fight.online .pad{width:min(100%,680px)}
+  .padhead{grid-area:1/1;font-size:11px} .q{grid-area:2/1;font-size:13px;line-height:1.25;min-height:0}
+  .feedback{grid-area:3/1;height:auto;max-height:2.6em;font-size:11px;-webkit-line-clamp:2}
+  .lock{grid-area:4/1;min-height:30px;font-size:15px;border-radius:8px}
+  .opts{grid-area:1/2/5/2;gap:4px;align-content:stretch;grid-template-rows:repeat(3,1fr)}
+  .opt{min-height:27px;font-size:13px;padding:1px 8px;gap:6px} .opt b{font-size:17px}
+  .pad.done .q{padding:.3em 0}
+  #endBar{padding-bottom:max(6px,env(safe-area-inset-bottom,0px))} #endBar .big{min-height:44px;font-size:18px} #endBar .ghost{min-height:44px;font-size:15px}
+}
