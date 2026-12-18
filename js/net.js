@@ -23,7 +23,7 @@ async function wireOpen(room, onMsg) {
   }
 }
 const netSend = m => { if (wire) wire.send({ ...m, id:S.id }); };
-const sendHello = () => { const p = S.pick[S.me || 'L']; netSend({ t:'hello', name:S.name, ts:S.joinedAt, c:p.c, ready:p.ready, f:S.phase !== 'idle', spec:S.spectator }); };
+const sendHello = () => { const p = S.pick[S.me || 'L']; netSend({ t:'hello', name:S.name, ts:S.joinedAt, c:p.c, ready:p.ready, f:S.phase === 'playing', spec:S.spectator }); };
 
 function roster() {
   const now = Date.now(), list = S.spectator ? [] : [{ id:S.id, name:S.name, ts:S.joinedAt, me:true }];   // 老师不算玩家
@@ -76,10 +76,7 @@ function onNet(m) {
     const isNew = !S.peers[m.id];
     S.peers[m.id] = { name:m.name, ts:m.ts, c:m.c, ready:m.ready, f:m.f, spec:m.spec, seen:Date.now() };
     if (isNew) sendHello();
-    if (S.spectator && !m.spec) {                 // 老师：中途进来就向玩家要当前战况；一局结束后玩家回选角，老师跟着回去
-      if (m.f && S.phase === 'idle' && !S.starting) netSend({ t:'ask' });
-      else if (!m.f && S.phase === 'over') { resetBoard(); go('select'); }
-    }
+    if (S.spectator && !m.spec && m.f && S.phase === 'idle' && !S.starting) netSend({ t:'ask' });   // 老师中途进来：向正在比赛的玩家要当前战况
     updateRoles();
     if (S.screen === 'select') { render(); maybeStart(); }
     return;

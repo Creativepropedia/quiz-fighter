@@ -116,7 +116,10 @@ function finishGame(reason, w) {
   clearTimeout(S.finishTimer);
   S.finishTimer = setTimeout(() => {
     endPoses(); recordProgress(); render();
-    S.finishTimer = setTimeout(() => { S.resultReady = true; render(); }, reason === 'ko' ? 1200 : 900);
+    S.finishTimer = setTimeout(() => {
+      S.resultReady = true; render();
+      if (S.spectator) S.finishTimer = setTimeout(() => { resetBoard(); go('select'); }, 3000);   // 老师：停在胜利画面 3 秒，然后回到等待选角
+    }, reason === 'ko' ? 1200 : 900);
   }, reason === 'ko' ? 1050 : 250);
   render();
 }
