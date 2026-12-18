@@ -116,10 +116,7 @@ function finishGame(reason, w) {
   clearTimeout(S.finishTimer);
   S.finishTimer = setTimeout(() => {
     endPoses(); recordProgress(); render();
-    S.finishTimer = setTimeout(() => {
-      S.resultReady = true; render();
-      if (S.spectator) S.finishTimer = setTimeout(() => { resetBoard(); go('select'); }, 3000);   // 老师：停在胜利画面 3 秒，然后回到等待选角
-    }, reason === 'ko' ? 1200 : 900);
+    S.finishTimer = setTimeout(() => { S.resultReady = true; render(); }, reason === 'ko' ? 1200 : 900);
   }, reason === 'ko' ? 1050 : 250);
   render();
 }
@@ -130,7 +127,8 @@ function recordProgress() {
   S.perfectNow = answered > 0 && S.stats[me].bad === 0;      // 满分 = 这一场没有答错、没有超时
   S.unlockedNow = Progress.record(!S.winner ? 'draw' : S.winner === me ? 'win' : 'lose', S.perfectNow);
 }
-function endPoses() { const w = S.winner; if (w) { Sfx.play('win', CHARS[S.chars[w]]); pose(w, 'win'); pose(other(w), S.hp[other(w)] === 0 ? 'ko' : 'miss'); } }
+function endPoses() { const w = S.winner; if (!w) return TEAMS.forEach(t => pose(t, 'miss'));   // 平局：双方统一用挥空（流汗）画面
+  if (w) { Sfx.play('win', CHARS[S.chars[w]]); pose(w, 'win'); pose(other(w), S.hp[other(w)] === 0 ? 'ko' : 'miss'); } }
 function onOver(m) {
   if (S.phase === 'playing') return finishGame(m.reason, m.w);
   if (S.phase === 'over' && S.winner !== m.w) {
