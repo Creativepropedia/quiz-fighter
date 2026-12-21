@@ -1,48 +1,274 @@
-// 音效：默认用 WebAudio 合成。角色的 character.json 里 "sfx" 写了文件名时，优先播放 characters/<id>/ 下的音频文件。
-// 事件名：click lock count go hit special wrong ko win
+// Money Battle Audio V3.0 — layered original SFX, independent BGM/SFX volume,
+// opt-in browser playback, custom per-character overrides, no combat/network rules.
 const Sfx = (() => {
   const AC = window.AudioContext || window.webkitAudioContext;
-  let ctx = null, muted = false;
-  try { muted = localStorage.getItem('mb-mute') === '1'; } catch (e) {}
-  // [波形, 起始频率, 结束频率, 时长, 音量, 延迟]；noise 是噪音
-  const SOUNDS = {
-    click:   [['square', 660, 440, .06, .07, 0]],
-    lock:    [['triangle', 330, 660, .12, .16, 0]],
-    count:   [['square', 440, 440, .12, .12, 0]],
-    go:      [['sawtooth', 330, 880, .35, .16, 0]],
-    hit:     [['square', 220, 70, .18, .22, 0], ['noise', 0, 0, .12, .2, 0]],
-    special: [['sawtooth', 200, 900, .4, .18, 0], ['square', 900, 300, .25, .18, .25], ['noise', 0, 0, .3, .22, .3]],
-    wrong:   [['sawtooth', 300, 120, .3, .16, 0]],
-    ko:      [['square', 400, 60, .7, .25, 0], ['noise', 0, 0, .5, .28, 0]],
-    win:     [['square', 523, 523, .12, .16, 0], ['square', 659, 659, .12, .16, .12], ['square', 784, 784, .12, .16, .24], ['square', 1047, 1047, .3, .16, .36]],
+  const EVENTS = ['intro','punch','kick','hit','special','whiff','ko','win'];
+  const PACKS = new Set(['ah-chye','penny','boss-lim','budget-queen','scam-buster','startup-kid',
+    'rich-auntie','boxing-kangaroo','greedy-bear','mr-worker','money-god','mr-million']);
+  const PACK_ALIASES = { 'abacus-master':'budget-queen', 'budget-bear':'greedy-bear' };
+  const LEGACY = { punch:'hit', kick:'hit', whiff:'wrong' };
+  const DUCK_MS = { intro:1200, special:1450, ko:1200, win:1500 };
+  const BGM_FILE = 'audio/bgm/battle.mp3';
+  const clamp = n => Math.max(0,Math.min(1,Number(n)||0));
+  const read = (key, fallback) => {
+    try { const raw = localStorage.getItem(key); return raw === null || !Number.isFinite(Number(raw)) ? fallback : clamp(raw); }
+    catch(e) { return fallback; }
   };
-  function synth(name) {
-    if (!AC) return; ctx = ctx || new AC(); if (ctx.state === 'suspended') ctx.resume();
-    for (const [type, f0, f1, dur, vol, delay] of SOUNDS[name] || []) {
-      const t0 = ctx.currentTime + delay, g = ctx.createGain(); g.connect(ctx.destination);
-      g.gain.setValueAtTime(vol, t0); g.gain.exponentialRampToValueAtTime(.001, t0 + dur);
-      let src;
-      if (type === 'noise') {
-        const buf = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * dur), ctx.sampleRate), d = buf.getChannelData(0);
-        for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-        src = ctx.createBufferSource(); src.buffer = buf;
-      } else {
-        src = ctx.createOscillator(); src.type = type;
-        src.frequency.setValueAtTime(f0, t0); src.frequency.exponentialRampToValueAtTime(Math.max(1, f1), t0 + dur);
+  const save = (key,value) => { try { localStorage.setItem(key,String(value)); } catch(e) {} };
+  let muted = read('mb-mute',0) === 1, bgmVolume = read('mb-bgm-volume',.30), sfxVolume = read('mb-sfx-volume',.75);
+  let ctx = null, sfxBus = null, limiter = null, interacted = false;
+  let music = null, musicPending = false, musicBlocked = false, scene = 'menu', paused = false, lang = 'zh';
+  let duckUntil = 0, duckTimer = null, fadeTimer = null, musicTarget = null;
+  let controls = null;
+  const decoded = new Map(), loading = new Map(), failed = new Set(), active = new Set();
+  const url = path => new URL(path,document.baseURI).href;
+
+  // All built-in character MP3 files were synthesized from oscillators and filtered noise;
+  // no third-party sound recordings. Files in the character's sfx configuration take precedence.
+  function packId(c) {
+    const id = String(c?.id || '').toLowerCase().trim().replace(/[ ._]+/g,'-');
+    return PACK_ALIASES[id] || id;
+  }
+  function paths(name,c) {
+    if (!c) return [];
+    const custom = c.sfx?.[name] || c.sfx?.[LEGACY[name]];
+    const pack = packId(c), files = [];
+    if (typeof custom === 'string' && custom) files.push(url(`characters/${c.id}/${custom}`));
+    if (PACKS.has(pack) && EVENTS.includes(name)) files.push(url(`audio/sfx/${pack}/${name}.mp3`));
+    return [...new Set(files)];
+  }
+  function ensureContext() {
+    if (!AC) return null;
+    try {
+      if (!ctx) {
+        ctx = new AC();
+        sfxBus = ctx.createGain(); sfxBus.gain.value = muted ? 0 : sfxVolume;
+        limiter = ctx.createDynamicsCompressor();
+        limiter.threshold.value = -15; limiter.knee.value = 16; limiter.ratio.value = 4;
+        limiter.attack.value = .005; limiter.release.value = .14;
+        sfxBus.connect(limiter); limiter.connect(ctx.destination);
       }
-      src.connect(g); src.start(t0); src.stop(t0 + dur);
+      if (interacted && ctx.state === 'suspended') { const result = ctx.resume(); result?.catch?.(()=>{}); }
+      return ctx;
+    } catch(e) { return null; }
+  }
+  function loadSample(path) {
+    if (decoded.has(path)) return Promise.resolve(decoded.get(path));
+    if (loading.has(path)) return loading.get(path);
+    if (failed.has(path) || !ensureContext()) return Promise.resolve(null);
+    const pending = fetch(path).then(r => {
+      if (!r.ok) throw Error('Audio ' + r.status);
+      return r.arrayBuffer();
+    }).then(bytes => ctx.decodeAudioData(bytes)).then(buffer => {
+      decoded.set(path,buffer); return buffer;
+    }).catch(() => { failed.add(path); return null; }).finally(() => loading.delete(path));
+    loading.set(path,pending); return pending;
+  }
+  function playBuffer(buffer,level) {
+    if (!ctx || !sfxBus) return;
+    const a = ctx.createBufferSource(), gain = ctx.createGain();
+    a.buffer = buffer; gain.gain.value = level; a.connect(gain); gain.connect(sfxBus);
+    active.add(a); a.onended = () => { active.delete(a); try { a.disconnect(); gain.disconnect(); } catch(e) {} };
+    a.start();
+  }
+
+  // Common arcade sounds and instant fallback if a file is unavailable or not yet decoded.
+  // [wave, frequency start, frequency end, seconds, gain, delay].
+  const SOUNDS = {
+    click:[['square',660,440,.06,.07,0]], lock:[['triangle',330,660,.12,.16,0]],
+    count:[['square',440,440,.12,.12,0]], go:[['sawtooth',330,880,.35,.16,0]],
+    intro:[['triangle',220,440,.16,.13,0],['triangle',440,660,.23,.12,.15]],
+    punch:[['square',220,70,.18,.22,0],['noise',0,0,.12,.20,0]],
+    kick:[['triangle',180,55,.23,.24,0],['noise',0,0,.13,.22,0]],
+    hit:[['square',200,65,.14,.14,0],['noise',0,0,.1,.14,0]],
+    special:[['sawtooth',200,900,.4,.18,0],['square',900,300,.25,.18,.25],['noise',0,0,.3,.22,.3]],
+    whiff:[['triangle',360,180,.2,.15,0],['triangle',180,115,.22,.13,.18]],
+    wrong:[['sawtooth',300,120,.3,.16,0]],
+    ko:[['square',400,60,.7,.25,0],['noise',0,0,.5,.28,0]],
+    win:[['square',523,523,.12,.13,0],['square',659,659,.12,.13,.12],['square',784,784,.12,.13,.24],['square',1047,1047,.3,.13,.36]],
+  };
+  function synth(name,level=1) {
+    if (!ensureContext()) return;
+    for (const [type,f0,f1,dur,vol,delay] of SOUNDS[name] || []) {
+      const t0 = ctx.currentTime + delay, g = ctx.createGain(); g.connect(sfxBus);
+      g.gain.setValueAtTime(Math.max(.0001,vol*level),t0);
+      g.gain.exponentialRampToValueAtTime(.0001,t0+dur);
+      let a;
+      if (type === 'noise') {
+        const b = ctx.createBuffer(1,Math.ceil(ctx.sampleRate*dur),ctx.sampleRate), d=b.getChannelData(0);
+        for (let i=0;i<d.length;i++) d[i]=Math.random()*2-1;
+        a=ctx.createBufferSource();a.buffer=b;
+      } else {
+        a=ctx.createOscillator();a.type=type;
+        a.frequency.setValueAtTime(f0,t0);a.frequency.exponentialRampToValueAtTime(Math.max(1,f1),t0+dur);
+      }
+      active.add(a);a.onended=()=>{active.delete(a);try{a.disconnect();g.disconnect();}catch(e){}};
+      a.connect(g);a.start(t0);a.stop(t0+dur);
     }
   }
-  return {
-    muted: () => muted,
-    toggle() { muted = !muted; try { localStorage.setItem('mb-mute', muted ? '1' : '0'); } catch (e) {} },
-    play(name, c) {
-      if (muted) return;
-      try {
-        const file = c && c.sfx && c.sfx[name];
-        if (file) { new Audio(`characters/${c.id}/${file}`).play().catch(() => synth(name)); return; }
-        synth(name);
-      } catch (e) {}
-    },
+  function stopEffects() {
+    for (const a of active) { try { a.stop(); } catch(e) {} }
+    active.clear();
+  }
+  function setBusLevel() {
+    if (sfxBus) {
+      try { sfxBus.gain.cancelScheduledValues(ctx.currentTime);sfxBus.gain.setTargetAtTime(muted?0:sfxVolume,ctx.currentTime,.015); }
+      catch(e) { sfxBus.gain.value=muted?0:sfxVolume; }
+    }
+  }
+
+  function wantsMusic() { return interacted && !muted && bgmVolume>0 && !paused && !document.hidden && (scene==='select'||scene==='fight'); }
+  function getMusic() {
+    if (music) return music;
+    try {
+      music = new Audio(url(BGM_FILE));music.loop=true;music.preload='auto'; music.volume=0;
+      music.addEventListener('error',()=>{musicBlocked=true;});
+      return music;
+    } catch(e) { return null; }
+  }
+  function updateMusicVolume(immediate=false) {
+    if (!music) return;
+    const target = wantsMusic() ? bgmVolume*(Date.now()<duckUntil? .32 : 1) : 0;
+    // Don't restart interpolation every render; only change targets.
+    if (target===musicTarget && !immediate) return;
+    musicTarget=target;clearInterval(fadeTimer);fadeTimer=null;
+    if (immediate || music.paused || target===0) { music.volume=target;return; }
+    const initial=music.volume, start=Date.now();
+    fadeTimer=setInterval(()=>{
+      const p=Math.min(1,(Date.now()-start)/220);
+      music.volume=clamp(initial+(target-initial)*p);
+      if (p===1) {clearInterval(fadeTimer);fadeTimer=null;}
+    },25);
+  }
+  function duck(ms) {
+    duckUntil=Math.max(duckUntil,Date.now()+ms);
+    clearTimeout(duckTimer);duckTimer=setTimeout(()=>{duckUntil=0;updateMusicVolume();},Math.max(0,duckUntil-Date.now()));
+    updateMusicVolume();
+  }
+  function resetDuck() { clearTimeout(duckTimer);duckTimer=null;duckUntil=0;updateMusicVolume(); }
+  function syncMusic() {
+    if (!wantsMusic()) {
+      if (music) {updateMusicVolume(true);music.pause();}
+      return;
+    }
+    const m=getMusic();if (!m) return;
+    updateMusicVolume();
+    if (!m.paused || musicPending || musicBlocked) return;
+    musicPending=true;
+    try {
+      Promise.resolve(m.play()).then(()=>{if(!wantsMusic())m.pause();},()=>{musicBlocked=true;}).finally(()=>musicPending=false);
+    } catch(e) {musicPending=false;musicBlocked=true;}
+  }
+  function gesture() {
+    interacted=true;musicBlocked=false;ensureContext();syncMusic();
+  }
+  document.addEventListener('pointerdown',gesture,true);
+  document.addEventListener('keydown',gesture,true);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)stopEffects();syncMusic();});
+  window.addEventListener('pagehide',()=>{stopEffects();if(music)music.pause();});
+
+  const wording = {
+    zh:{settings:'音频设置',bgm:'背景音乐',sfx:'战斗音效',mute:'全部静音',unmute:'取消静音',close:'完成',test:'试听音效',note:'调节音量不会暂停联机或答题。'},
+    en:{settings:'Audio settings',bgm:'Background music',sfx:'Sound effects',mute:'Mute all',unmute:'Unmute',close:'Done',test:'Test SFX',note:'Changing volume does not pause the match.'}
   };
+  function updateControls() {
+    if (!controls) return;
+    const t=wording[lang]||wording.en;
+    controls.title.textContent=t.settings;
+    controls.bgmLabel.textContent=t.bgm;controls.sfxLabel.textContent=t.sfx;
+    controls.bgm.value=String(Math.round(bgmVolume*100));controls.sfx.value=String(Math.round(sfxVolume*100));
+    controls.bgmValue.textContent=controls.bgm.value+'%';controls.sfxValue.textContent=controls.sfx.value+'%';
+    const main=document.getElementById('muteBtn');if(main)main.textContent=lang==='zh'?(muted?'全部声音：关':'全部声音：开'):(muted?'All sound: off':'All sound: on');
+    controls.mute.textContent=muted?t.unmute:t.mute;controls.mute.setAttribute('aria-pressed',String(muted));
+    controls.close.textContent=t.close;controls.test.textContent=t.test;controls.note.textContent=t.note;
+    controls.note.hidden=scene!=='fight';
+    for (const b of controls.buttons) { b.title=t.settings;b.setAttribute('aria-label',t.settings);b.textContent=b.id==='mbAudioMenu'?t.settings:'♫'; }
+  }
+  function mountControls() {
+    if (controls) return;
+    const root=document.querySelector('#game'), menu=document.querySelector('#muteBtn'), tools=document.querySelector('#scr-fight .tools');
+    if (!root || !menu || !tools) return;
+    try {
+      const link=document.createElement('link');link.rel='stylesheet';link.href=url('css/audio.css');document.head.appendChild(link);
+      menu.insertAdjacentHTML('afterend','<button type="button" class="ghost" id="mbAudioMenu" aria-haspopup="dialog">音频设置</button>');
+      tools.insertAdjacentHTML('beforeend','<button type="button" class="tool mb-audio-icon" id="mbAudioFight" aria-haspopup="dialog">♫</button>');
+      const back=document.querySelector('#scr-select .selhead [data-act="menu"]');
+      if(back)back.insertAdjacentHTML('beforebegin','<button type="button" class="tool mb-audio-icon" id="mbAudioSelect" aria-haspopup="dialog">♫</button>');
+      root.insertAdjacentHTML('beforeend',`<dialog id="mbAudioDialog" aria-labelledby="mbAudioTitle">
+        <div class="mb-audio-panel"><h2 id="mbAudioTitle">音频设置</h2>
+        <div class="mb-audio-row"><label for="mbBgm" id="mbBgmLabel">背景音乐</label><output id="mbBgmValue" for="mbBgm"></output></div>
+        <input id="mbBgm" type="range" min="0" max="100" step="1">
+        <div class="mb-audio-row"><label for="mbSfx" id="mbSfxLabel">战斗音效</label><output id="mbSfxValue" for="mbSfx"></output></div>
+        <input id="mbSfx" type="range" min="0" max="100" step="1">
+        <p id="mbAudioNote"></p><div class="mb-audio-actions">
+        <button class="ghost" type="button" id="mbAudioMute">全部静音</button>
+        <button class="ghost" type="button" id="mbAudioTest">试听音效</button>
+        </div><button class="big" type="button" id="mbAudioClose">完成</button></div>
+      </dialog>`);
+      const q=id=>document.getElementById(id);
+      controls={dialog:q('mbAudioDialog'),title:q('mbAudioTitle'),bgmLabel:q('mbBgmLabel'),sfxLabel:q('mbSfxLabel'),
+        bgm:q('mbBgm'),sfx:q('mbSfx'),bgmValue:q('mbBgmValue'),sfxValue:q('mbSfxValue'),
+        mute:q('mbAudioMute'),close:q('mbAudioClose'),test:q('mbAudioTest'),note:q('mbAudioNote'),
+        buttons:[q('mbAudioMenu'),q('mbAudioSelect'),q('mbAudioFight')].filter(Boolean)};
+      for(const b of controls.buttons)b.addEventListener('click',()=>{updateControls();if(!controls.dialog.open)controls.dialog.showModal();});
+      controls.close.addEventListener('click',()=>controls.dialog.close());
+      controls.mute.addEventListener('click',()=>api.toggle());
+      controls.test.addEventListener('click',async()=>{
+        controls.test.disabled=true;
+        try {const c={id:'ah-chye'};await Promise.all(paths('punch',c).map(loadSample));api.play('punch',c);}
+        finally{controls.test.disabled=false;}
+      });
+      controls.bgm.addEventListener('input',()=>api.setVolume('bgm',Number(controls.bgm.value)/100));
+      controls.sfx.addEventListener('input',()=>api.setVolume('sfx',Number(controls.sfx.value)/100));
+      updateControls();
+    } catch(e) { console.warn('[Money Battle] Audio settings:',e);controls=null; }
+  }
+
+  const api = {
+    muted:()=>muted,
+    volumes:()=>({bgm:bgmVolume,sfx:sfxVolume,muted}),
+    setVolume(kind,value) {
+      if(kind==='bgm'){bgmVolume=clamp(value);save('mb-bgm-volume',bgmVolume);musicBlocked=false;syncMusic();}
+      else if(kind==='sfx'){sfxVolume=clamp(value);save('mb-sfx-volume',sfxVolume);setBusLevel();if(!sfxVolume)stopEffects();}
+      updateControls();
+    },
+    toggle() {
+      muted=!muted;save('mb-mute',muted?1:0);setBusLevel();if(muted){stopEffects();resetDuck();}
+      musicBlocked=false;syncMusic();updateControls();
+    },
+    preload(c) { return Promise.all(EVENTS.flatMap(name=>paths(name,c)).map(loadSample)); },
+    // Optional deployment check, independent of game state: exactly which role files can decode.
+    async audit(chars) {
+      const rows = await Promise.all(chars.map(async c=>{
+        const results = await Promise.all(EVENTS.map(async name=>{
+          for (const file of paths(name,c)) {
+            if (await loadSample(file)) return file.includes('/characters/') ? 'CUSTOM' : 'OK';
+          }
+          return 'FALLBACK';
+        }));
+        return { character:c.id, pack:packId(c), ready:results.filter(x=>x!=='FALLBACK').length+'/8', ...Object.fromEntries(EVENTS.map((name,i)=>[name,results[i]])) };
+      }));
+      console.table(rows);return rows;
+    },
+    play(name,c,options={}) {
+      if(muted || sfxVolume===0 || document.hidden || (paused && EVENTS.includes(name)))return;
+      try {
+        const level=clamp(options.level??1);
+        if(!level || !ensureContext())return;
+        const files=paths(name,c), buffer=files.map(f=>decoded.get(f)).find(Boolean);
+        for(const f of files)if(!decoded.has(f) && !failed.has(f))loadSample(f);
+        if(DUCK_MS[name])duck(Math.max(DUCK_MS[name],buffer?Math.min(8000,buffer.duration*1000+100):0));
+        if(buffer)playBuffer(buffer,level);else synth(name,level);
+      } catch(e) {}  // 音效失败不得影响战斗
+    },
+    sync(nextScene,nextPaused,nextLang) {
+      const changed=scene!==nextScene, wasPaused=paused;
+      if(scene==='fight'&&changed){stopEffects();resetDuck();}
+      scene=nextScene;paused=!!nextPaused;lang=nextLang||'zh';
+      if(paused&&!wasPaused){stopEffects();resetDuck();}
+      if(changed && scene==='menu' && music){music.pause();try{music.currentTime=0;}catch(e){}}
+      mountControls();updateControls();syncMusic();
+    }
+  };
+  return api;
 })();

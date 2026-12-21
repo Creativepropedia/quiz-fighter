@@ -23,7 +23,7 @@ function beginCountdown(m) {
   S.starting = true; S.chars = { L:m.c[0], R:m.c[1] };
   if (S.online) S.names = { L:m.n[0], R:m.n[1] };
   S.countdown = CONFIG.COUNTDOWN; render(); Sfx.play('count');
-  Object.values(S.chars).forEach(i => Sprite.preload(CHARS[i]));   // 只预加载这一场用到的两个角色
+  Object.values(S.chars).forEach(i => { Sprite.preload(CHARS[i]); Sfx.preload(CHARS[i]); });   // 只预加载这一场用到的两个角色
   const step = () => { S.countdown--; render(); if (S.countdown > 0) Sfx.play('count'); if (S.countdown < 0) { S.starting = false; startFight(); } else S.cdTimer = setTimeout(step, S.countdown === 0 ? 600 : 1000); };
   S.cdTimer = setTimeout(step, 1000);
 }
@@ -37,6 +37,7 @@ function startFight({ skipIntro = false } = {}) {
   S.hp = { L:CONFIG.HP, R:CONFIG.HP }; S.teams = { L:makeTeam(), R:makeTeam() };
   const now = Date.now(); TEAMS.forEach(t => { S.teams[t].deadline = now + CONFIG.TIME * 1000; });
   Object.assign(S, { phase:'playing', winner:null, resultReady:false, paused:null, intro:!skipIntro, introStartedAt:now, introPending:[], resultRecorded:false });
+  Object.values(S.chars).forEach(i => Sfx.preload(CHARS[i])); // 老师中途加入或重赛也预加载
   mountFighters();
   go('fight');
   S.tickTimer = setInterval(tick, 100);
@@ -45,7 +46,7 @@ function startFight({ skipIntro = false } = {}) {
   TEAMS.forEach(t => {
     const c = CHARS[S.chars[t]];
     pose(t, Sprite.duration(c, 'intro') ? 'intro' : 'guard');
-    if (c.sfx?.intro) Sfx.play('intro', c);
+    Sfx.play('intro', c, { level:.70 });
   });
   updateIntro();
 }
@@ -173,7 +174,7 @@ function recordProgress() {
   S.perfectNow = answered > 0 && S.stats[me].bad === 0;      // 满分 = 这一场没有答错、没有超时
   S.unlockedNow = Progress.record(!S.winner ? 'draw' : S.winner === me ? 'win' : 'lose', S.perfectNow);
 }
-function endPoses() { const w = S.winner; if (!w) return TEAMS.forEach(t => { const f = fighter(t); f.dataset.pose = 'draw'; Sprite.showDraw(f, CHARS[S.chars[t]]); });   // 平局：统一完整播放各自的 Whiff
+function endPoses() { const w = S.winner; if (!w) return TEAMS.forEach(t => { const f = fighter(t); f.dataset.pose = 'draw'; Sprite.showDraw(f, CHARS[S.chars[t]]); Sfx.play('whiff', CHARS[S.chars[t]], { level:.65 }); });   // 平局：统一完整播放各自的 Whiff
   if (w) { Sfx.play('win', CHARS[S.chars[w]]); pose(w, 'win'); const o = other(w); if (S.hp[o] === 0) { if (fighter(o).dataset.pose !== 'ko') pose(o, 'ko'); } else pose(o, 'miss'); } }
 function onOver(m) {
   if (S.phase === 'playing' && S.intro) { S.introPending.push(m); return; }

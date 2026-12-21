@@ -27,8 +27,10 @@ function attackVisual(from, to, ko) {
   const ta = S.teams[from].token, tb = S.teams[to].token;
   later(DASH_MS, () => {
     const b = point(to, .38);
-    pose(from, ko ? 'special' : Math.random() < .5 ? 'jab' : 'kick'); pose(to, ko ? 'launch' : 'hurt');
-    Sfx.play(ko ? 'special' : 'hit', CHARS[S.chars[from]]);
+    const action = Math.random() < .5 ? 'jab' : 'kick';
+    pose(from, action); pose(to, 'hurt');
+    Sfx.play(action === 'jab' ? 'punch' : 'kick', CHARS[S.chars[from]]);
+    Sfx.play('hit', CHARS[S.chars[to]], { level:.48 });
     fx('spark big', b.x - dir * b.w * .18, b.y, '', 520);
     fx('num', b.x + dir * b.w * .25, b.y - b.h * .08, '−' + CONFIG.DMG, 900);
     fx('combo ' + from, null, null, `<b>${CHARS[S.chars[from]][S.lang].move}!</b>`, 850);
@@ -58,7 +60,7 @@ function cinematicKO(from, to) {
   later(DASH_MS, () => {
     const p = point(to, .38);
     pose(from, 'special'); pose(to, 'launch');
-    Sfx.play('special', a);
+    Sfx.play('special', a); Sfx.play('hit', b, { level:.38 });
     fx('spark big', p.x - dir * p.w * .18, p.y, '', 520);
     fx('num', p.x + dir * p.w * .25, p.y - p.h * .08, '−' + CONFIG.DMG, 900);
     fx('combo ' + from, null, null, `<b>${a[S.lang].move}!</b>`, 850);
@@ -75,7 +77,7 @@ function cinematicKO(from, to) {
 }
 function missVisual(t, kind) {
   S.visualUntil = Math.max(S.visualUntil || 0, Date.now() + 700);
-  const p = point(t, .14); pose(t, 'miss'); Sfx.play('wrong');
+  const p = point(t, .14); pose(t, 'miss'); Sfx.play('whiff', CHARS[S.chars[t]]);
   fx('tag', p.x, p.y, kind === 'wrong' ? 'MISS' : 'TIME UP', 950);
   const token = S.teams[t].token;
   later(700, () => { if (S.teams[t].token === token && S.phase === 'playing') pose(t, 'guard'); });

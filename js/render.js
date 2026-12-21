@@ -132,4 +132,5 @@ function render() {
   const pr = Progress.get(); $('#streakInfo').textContent = L.streakInfo(pr.streak, pr.best); $('#guestHint').textContent = Store.isLoggedIn() ? '' : L.guestHint; $('#muteBtn').textContent = Sfx.muted() ? L.soundOff : L.soundOn;
   if (S.screen === 'select') renderSelect();
   renderFight();
+  Sfx.sync(S.screen, S.paused, S.lang);
 }
