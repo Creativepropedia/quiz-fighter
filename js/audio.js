@@ -1,16 +1,34 @@
-// Money Battle Audio V3.2 — original combat SFX, optional character voice layer, BGM/SFX/voice volumes,
+// Money Battle Audio V3.3 — approved Voicefinder cast + defeat quote — original combat SFX, optional character voice layer, BGM/SFX/voice volumes,
 // opt-in browser playback, custom per-character overrides, no combat/network rules.
 const Sfx = (() => {
   const AC = window.AudioContext || window.webkitAudioContext;
   const EVENTS = ['intro','punch','kick','hit','special','whiff','ko','win'];
-  const VOICE_EVENTS = ['intro','punch','kick','hit','special','ko','win'];
-  const VOICE_LEVEL = {intro:.72,punch:.58,kick:.58,hit:.21,special:.92,ko:.24,win:.86};
+  const CORE_VOICE_EVENTS = ['intro','punch','kick','hit','special','ko','win'];
+  const VOICE_EVENTS = [...CORE_VOICE_EVENTS,'defeat'];
+  const DEFEAT_MANIFEST = 'audio/voice/defeat-enabled.json';
+  let defeatPacks = new Set(), manifestPromise = null;
+  const VOICE_LEVEL = {intro:.72,punch:.58,kick:.58,hit:.30,special:.92,ko:.38,win:.86,defeat:.76};
+  // Verified Voicefinder exports: seconds of usable audio, and non-destructive playback gain.
+  const VOICE_MASTER = {
+    "ah-chye":{"intro":{"seconds":1.861,"gain":1.016},"punch":{"seconds":0.661,"gain":0.656},"kick":{"seconds":0.709,"gain":0.924},"special":{"seconds":1.381,"gain":0.945},"hit":{"seconds":0.709,"gain":3.268},"ko":{"seconds":0.637,"gain":2.8},"win":{"seconds":1.597,"gain":1.042},"defeat":{"seconds":1.669,"gain":3.186}},
+    "greedy-bear":{"intro":{"seconds":1.357,"gain":1.126},"punch":{"seconds":0.901,"gain":0.776},"kick":{"seconds":0.901,"gain":0.614},"special":{"seconds":1.501,"gain":0.86},"hit":{"seconds":0.829,"gain":0.842},"ko":{"seconds":0.805,"gain":1.68},"win":{"seconds":1.573,"gain":1.015},"defeat":{"seconds":0.997,"gain":2.329}},
+    "penny":{"intro":{"seconds":1.717,"gain":0.907},"punch":{"seconds":0.973,"gain":0.99},"kick":{"seconds":0.781,"gain":0.962},"special":{"seconds":1.237,"gain":0.985},"hit":{"seconds":0.805,"gain":1.268},"ko":{"seconds":0.613,"gain":3.229},"win":{"seconds":1.861,"gain":1.014},"defeat":{"seconds":1.573,"gain":1.398}},
+    "boss-lim":{"intro":{"seconds":1.597,"gain":0.969},"punch":{"seconds":0.613,"gain":0.862},"kick":{"seconds":0.925,"gain":0.933},"special":{"seconds":1.405,"gain":1.003},"hit":{"seconds":0.661,"gain":2.137},"ko":{"seconds":0.637,"gain":2.022},"win":{"seconds":1.189,"gain":1.0},"defeat":{"seconds":1.069,"gain":2.726}},
+    "budget-queen":{"intro":{"seconds":1.789,"gain":0.894},"punch":{"seconds":0.733,"gain":0.768},"kick":{"seconds":0.925,"gain":0.984},"special":{"seconds":1.213,"gain":0.883},"hit":{"seconds":0.637,"gain":3.122},"ko":{"seconds":0.541,"gain":2.831},"win":{"seconds":1.405,"gain":1.006},"defeat":{"seconds":1.381,"gain":2.277}},
+    "scam-buster":{"intro":{"seconds":1.693,"gain":1.021},"punch":{"seconds":0.973,"gain":0.893},"kick":{"seconds":0.733,"gain":0.914},"special":{"seconds":1.669,"gain":0.879},"hit":{"seconds":0.997,"gain":0.985},"ko":{"seconds":0.733,"gain":1.392},"win":{"seconds":1.741,"gain":0.991},"defeat":{"seconds":1.429,"gain":2.263}},
+    "startup-kid":{"intro":{"seconds":1.669,"gain":0.975},"punch":{"seconds":0.877,"gain":0.747},"kick":{"seconds":0.973,"gain":0.871},"special":{"seconds":1.645,"gain":0.9},"hit":{"seconds":0.757,"gain":0.94},"ko":{"seconds":0.661,"gain":3.317},"win":{"seconds":1.525,"gain":1.0},"defeat":{"seconds":1.405,"gain":0.936}},
+    "boxing-kangaroo":{"intro":{"seconds":1.741,"gain":0.997},"punch":{"seconds":0.733,"gain":0.703},"kick":{"seconds":0.709,"gain":1.049},"special":{"seconds":1.237,"gain":1.024},"hit":{"seconds":0.805,"gain":0.92},"ko":{"seconds":0.637,"gain":1.905},"win":{"seconds":0.877,"gain":0.962},"defeat":{"seconds":1.237,"gain":2.99}},
+    "mr-worker":{"intro":{"seconds":2.125,"gain":1.023},"punch":{"seconds":0.685,"gain":0.474},"kick":{"seconds":0.877,"gain":0.524},"special":{"seconds":1.333,"gain":0.878},"hit":{"seconds":0.733,"gain":0.937},"ko":{"seconds":0.541,"gain":1.594},"win":{"seconds":1.021,"gain":0.93},"defeat":{"seconds":1.357,"gain":2.406}},
+    "money-god":{"intro":{"seconds":1.957,"gain":0.735},"punch":{"seconds":0.685,"gain":0.677},"kick":{"seconds":0.829,"gain":0.802},"special":{"seconds":1.477,"gain":0.873},"hit":{"seconds":0.637,"gain":1.003},"ko":{"seconds":0.733,"gain":1.183},"win":{"seconds":1.861,"gain":0.699},"defeat":{"seconds":1.453,"gain":2.177}},
+    "rich-auntie":{"intro":{"seconds":1.881,"gain":0.897},"punch":{"seconds":0.732,"gain":0.405},"kick":{"seconds":0.796,"gain":0.534},"special":{"seconds":1.422,"gain":0.721},"hit":{"seconds":0.61,"gain":0.724},"ko":{"seconds":0.621,"gain":0.761},"win":{"seconds":1.517,"gain":0.73},"defeat":{"seconds":0.803,"gain":3.933}},
+    "mr-million":{"intro":{"seconds":1.743,"gain":0.954},"punch":{"seconds":0.644,"gain":0.573},"kick":{"seconds":0.71,"gain":0.556},"special":{"seconds":1.755,"gain":1.162},"hit":{"seconds":0.592,"gain":1.066},"ko":{"seconds":0.625,"gain":1.88},"win":{"seconds":1.571,"gain":1.671},"defeat":{"seconds":1.312,"gain":2.51}}
+  };
   const VICTORY_FILE = 'audio/common/victory.mp3';
   const PACKS = new Set(['ah-chye','penny','boss-lim','budget-queen','scam-buster','startup-kid',
     'rich-auntie','boxing-kangaroo','greedy-bear','mr-worker','money-god','mr-million']);
   const PACK_ALIASES = { 'abacus-master':'budget-queen', 'budget-bear':'greedy-bear' };
   const LEGACY = { punch:'hit', kick:'hit', whiff:'wrong' };
-  const DUCK_MS = { intro:1200, special:1450, ko:1200, win:1500 };
+  const DUCK_MS = { intro:1200, special:1450, ko:1200, win:1500, defeat:1000 };
   const BGM_FILE = 'audio/bgm/battle.mp3';
   const clamp = n => Math.max(0,Math.min(1,Number(n)||0));
   const read = (key, fallback) => {
@@ -24,11 +42,11 @@ const Sfx = (() => {
   let duckUntil = 0, duckTimer = null, fadeTimer = null, musicTarget = null;
   let controls = null;
   const decoded = new Map(), loading = new Map(), failed = new Set(), active = new Set();
-  const voiceActive = new Map();
+  const voiceActive = new Map(), outcomeSources = new Set();
   let lastAttackVoice = -Infinity, lastHitVoice = -Infinity, introVoiceUntil = 0;
   const url = path => new URL(path,document.baseURI).href;
 
-  // All built-in character MP3 files were synthesized from oscillators and filtered noise;
+  // Built-in combat SFX MP3 files were synthesized from oscillators and filtered noise;
   // no third-party sound recordings. Files in the character's sfx configuration take precedence.
   function packId(c) {
     const id = String(c?.id || '').toLowerCase().trim().replace(/[ ._]+/g,'-');
@@ -47,8 +65,15 @@ const Sfx = (() => {
     if (!c || !VOICE_EVENTS.includes(name)) return [];
     const pack=packId(c), custom=c.voice?.[name], files=[];
     if(typeof custom==='string'&&custom)files.push(url(`characters/${c.id}/${custom}`));
-    if(PACKS.has(pack))files.push(url(`audio/voice/${pack}/${name}.mp3`));
+    if(PACKS.has(pack) && (name!=='defeat' || defeatPacks.has(pack)))files.push(url(`audio/voice/${pack}/${name}.mp3`));
     return [...new Set(files)];
+  }
+  // Optional manifest avoids 404 requests for roles without a defeat recording.
+  function loadDefeatManifest() {
+    if(!manifestPromise)manifestPromise=fetch(url(DEFEAT_MANIFEST)).then(r=>r.ok?r.json():null)
+      .then(d=>{defeatPacks=new Set((Array.isArray(d?.packs)?d.packs:[]).filter(p=>PACKS.has(p)));})
+      .catch(()=>{defeatPacks=new Set();});
+    return manifestPromise;
   }
   function ensureContext() {
     if (!AC) return null;
@@ -78,14 +103,16 @@ const Sfx = (() => {
     }).catch(() => { failed.add(path); return null; }).finally(() => loading.delete(path));
     loading.set(path,pending); return pending;
   }
-  function playBuffer(buffer,level,bus=sfxBus,delay=0,voiceEvent=null) {
+  function playBuffer(buffer,level,bus=sfxBus,delay=0,voiceEvent=null,outcome=false,duration=null) {
     if (!ctx || !bus) return;
     const a = ctx.createBufferSource(), gain = ctx.createGain();
     a.buffer = buffer; gain.gain.value = level; a.connect(gain); gain.connect(bus);
     active.add(a);
     if(voiceEvent)voiceActive.set(a,voiceEvent);
-    a.onended = () => { active.delete(a); voiceActive.delete(a); try { a.disconnect(); gain.disconnect(); } catch(e) {} };
-    a.start(ctx.currentTime+Math.max(0,delay));
+    if(outcome||voiceEvent==='win'||voiceEvent==='defeat')outcomeSources.add(a);
+    a.onended = () => { active.delete(a); voiceActive.delete(a); outcomeSources.delete(a); try { a.disconnect(); gain.disconnect(); } catch(e) {} };
+    if(Number.isFinite(duration)&&duration>0)a.start(ctx.currentTime+Math.max(0,delay),0,Math.min(buffer.duration,duration));
+    else a.start(ctx.currentTime+Math.max(0,delay));
     return a;
   }
   // Optional, independent voice bus. Never generate a synthetic fallback grunt on a failed load.
@@ -93,10 +120,12 @@ const Sfx = (() => {
     if(muted||voiceVolume===0||document.hidden||paused||!c||!VOICE_EVENTS.includes(name))return;
     try {
       if(!ensureContext()||!voiceBus||ctx.state!=='running')return;
-      const files=voicePaths(name,c), buffer=files.map(f=>decoded.get(f)).find(Boolean);
+      const files=voicePaths(name,c), selected=files.find(f=>decoded.has(f)), buffer=decoded.get(selected);
       for(const f of files)if(!decoded.has(f)&&!failed.has(f))loadSample(f);
       if(!buffer)return; // no late/stale voice and no interruption to combat
-      const level=clamp(VOICE_LEVEL[name]*clamp(options.level??1));
+      const master=selected===url(`audio/voice/${packId(c)}/${name}.mp3`)?VOICE_MASTER[packId(c)]?.[name]:null;
+      const duration=Math.min(buffer.duration,master?.seconds??buffer.duration);
+      const level=clamp(VOICE_LEVEL[name]*clamp(options.level??1))*(master?.gain??1);
       if(!level)return;
       const now=ctx.currentTime, isAttack=name==='punch'||name==='kick';
       if(isAttack&&(now-lastAttackVoice<.10||voiceActive.size>=3))return;
@@ -107,10 +136,12 @@ const Sfx = (() => {
       // Both intro sprites start together, but their short spoken lines alternate.
       if(name==='intro'){
         delay=Math.max(0,introVoiceUntil-now);
-        if(delay>1.10)return;
-        introVoiceUntil=now+delay+buffer.duration+.075;
+        if(delay>5)return; // guard only against pathological repeated calls, not normal dialogue
+        introVoiceUntil=now+delay+duration+.075;
       }else if(name==='win'){
         delay=.43; // let the shared victory sting make its opening impact
+      }else if(name==='defeat'){
+        delay=Math.max(0,Number(options.delay)||0);
       }
       if(name==='special'||name==='ko'||name==='win'){
         // Clear only low-priority voice layers, not the physical impacts.
@@ -118,8 +149,9 @@ const Sfx = (() => {
           try{a.stop();}catch(err){} voiceActive.delete(a);active.delete(a);
         }
       }
-      if(DUCK_MS[name])duck(Math.max(DUCK_MS[name],Math.min(8000,(buffer.duration+delay)*1000+100)));
-      playBuffer(buffer,level,voiceBus,delay,name);
+      if(DUCK_MS[name])duck(Math.max(DUCK_MS[name],Math.min(8000,(duration+delay)*1000+100)));
+      playBuffer(buffer,level,voiceBus,delay,name,false,duration);
+      return delay+duration;
     }catch(e){} // voice is cosmetic; gameplay is always independent
   }
 
@@ -153,19 +185,26 @@ const Sfx = (() => {
         a=ctx.createOscillator();a.type=type;
         a.frequency.setValueAtTime(f0,t0);a.frequency.exponentialRampToValueAtTime(Math.max(1,f1),t0+dur);
       }
-      active.add(a);a.onended=()=>{active.delete(a);try{a.disconnect();g.disconnect();}catch(e){}};
+      active.add(a);if(name==='win')outcomeSources.add(a);a.onended=()=>{active.delete(a);outcomeSources.delete(a);try{a.disconnect();g.disconnect();}catch(e){}};
       a.connect(g);a.start(t0);a.stop(t0+dur);
     }
   }
+  function cancelOutcome() {
+    const hadOutcome=outcomeSources.size>0;
+    for(const a of [...outcomeSources]){try{a.stop();}catch(e){}active.delete(a);voiceActive.delete(a);}
+    outcomeSources.clear();
+    if(hadOutcome)resetDuck();
+  }
   function stopVoices() {
     for(const a of voiceActive.keys()){try{a.stop();}catch(e){}active.delete(a);}
+    for(const a of [...outcomeSources])if(!active.has(a))outcomeSources.delete(a);
     voiceActive.clear();lastAttackVoice=-Infinity;lastHitVoice=-Infinity;introVoiceUntil=0;
   }
   function stopSfx() {
     for(const a of active)if(!voiceActive.has(a)){try{a.stop();}catch(e){}active.delete(a);}
   }
   function stopEffects() {
-    stopVoices();stopSfx();active.clear();
+    stopVoices();stopSfx();active.clear();outcomeSources.clear();
   }
   function setBusLevel() {
     for(const [bus,volume] of [[sfxBus,sfxVolume],[voiceBus,voiceVolume]]){
@@ -287,6 +326,14 @@ const Sfx = (() => {
   }
 
   const api = {
+    version:'3.3',
+    // Fixed duration based on approved assets, independent of mute, network and decoding.
+    // This extends only the pre-round presentation, never the quiz timer.
+    introDuration(chars) {
+      const seconds=chars.reduce((sum,c)=>sum+(VOICE_MASTER[packId(c)]?.intro.seconds||0),0);
+      return seconds?Math.ceil((seconds+.30)*1000):0;
+    },
+    resetRound(){stopEffects();resetDuck();},
     muted:()=>muted,
     volumes:()=>({bgm:bgmVolume,sfx:sfxVolume,voice:voiceVolume,muted}),
     setVolume(kind,value) {
@@ -299,15 +346,37 @@ const Sfx = (() => {
       muted=!muted;save('mb-mute',muted?1:0);setBusLevel();if(muted){stopEffects();resetDuck();}
       musicBlocked=false;syncMusic();updateControls();
     },
-    preload(c) { return Promise.all([...new Set([...EVENTS.flatMap(name=>paths(name,c)),...VOICE_EVENTS.flatMap(name=>voicePaths(name,c))])].map(loadSample)); },
+    preload(c) {
+      const core=[...new Set([...EVENTS.flatMap(name=>paths(name,c)),...CORE_VOICE_EVENTS.flatMap(name=>voicePaths(name,c))])].map(loadSample);
+      return Promise.all([...core,loadDefeatManifest().then(()=>Promise.all(voicePaths('defeat',c).map(loadSample)))]);
+    },
+    cancelOutcome,
+    playOutcome(winner,loser) {
+      cancelOutcome();
+      if(!winner)return;
+      // Keep the current victory sting and winner voice. Defeat starts only after BOTH finish.
+      const timing=api.play('win',winner)||{};
+      const delay=Math.max(.75,timing.voiceEnd||0,timing.sfxEnd||0)+.25;
+      return playVoice('defeat',loser,{delay});
+    },
+    async auditDefeat(chars) {
+      await loadDefeatManifest();
+      const rows=await Promise.all(chars.map(async c=>{
+        const files=voicePaths('defeat',c);
+        for(const file of files)if(await loadSample(file))return {character:c.id,pack:packId(c),defeat:'READY',source:file};
+        return {character:c.id,pack:packId(c),defeat:files.length?'MISSING':'NOT ENABLED'};
+      }));
+      console.table(rows);return rows;
+    },
     playVoice,
     async auditVoice(chars) {
+      await loadDefeatManifest();
       const rows=await Promise.all(chars.map(async c=>{
         const results=await Promise.all(VOICE_EVENTS.map(async name=>{
           for(const file of voicePaths(name,c))if(await loadSample(file))return file.includes('/characters/')?'CUSTOM':'OK';
           return 'MISSING';
         }));
-        return {character:c.id,pack:packId(c),ready:results.filter(x=>x!=='MISSING').length+'/7',...Object.fromEntries(VOICE_EVENTS.map((name,i)=>[name,results[i]]))};
+        return {character:c.id,pack:packId(c),ready:results.filter(x=>x!=='MISSING').length+'/8',...Object.fromEntries(VOICE_EVENTS.map((name,i)=>[name,results[i]]))};
       }));
       console.table(rows);return rows;
     },
@@ -325,17 +394,20 @@ const Sfx = (() => {
       console.table(rows);return rows;
     },
     play(name,c,options={}) {
-      if(muted || document.hidden || (paused && EVENTS.includes(name)))return;
+      if(muted || document.hidden || (paused && (EVENTS.includes(name)||name==='defeat')))return;
+      if(name==='defeat')return playVoice(name,c,options);
       // The KO impact belongs to the attacking role; the KO voice is routed explicitly to the victim in fx.js.
-      if(name!=='ko' && VOICE_EVENTS.includes(name))playVoice(name,c);
-      if(sfxVolume===0)return;
+      const voiceEnd=name!=='ko' && CORE_VOICE_EVENTS.includes(name)?playVoice(name,c):0;
+      if(sfxVolume===0)return {voiceEnd,sfxEnd:0};
       try {
         const level=clamp(options.level??1);
         if(!level || !ensureContext())return;
         const files=paths(name,c), buffer=files.map(f=>decoded.get(f)).find(Boolean);
         for(const f of files)if(!decoded.has(f) && !failed.has(f))loadSample(f);
         if(DUCK_MS[name])duck(Math.max(DUCK_MS[name],buffer?Math.min(8000,buffer.duration*1000+100):0));
-        if(buffer)playBuffer(buffer,level);else synth(name,level);
+        if(buffer)playBuffer(buffer,level,sfxBus,0,null,name==='win');else synth(name,level);
+        const sfxEnd=buffer?.duration??Math.max(0,...(SOUNDS[name]||[]).map(v=>v[3]+v[5]));
+        return {voiceEnd,sfxEnd};
       } catch(e) {}  // 音效失败不得影响战斗
     },
     sync(nextScene,nextPaused,nextLang) {

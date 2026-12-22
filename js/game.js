@@ -32,6 +32,7 @@ function beginCountdown(m) {
 function startFight({ skipIntro = false } = {}) {
   S.stats = { L:{ bad:0 }, R:{ bad:0 } };
   stopClock(); clearTimeout(S.finishTimer); clearEffects();
+  Sfx.resetRound?.(); Sfx.cancelOutcome?.(); S.outcomeAudioWinner=undefined;
   for (const t of TEAMS) S.pick[t].ready = false;           // 回到选角时要重新确认
   if (S.online) sendHello();
   S.hp = { L:CONFIG.HP, R:CONFIG.HP }; S.teams = { L:makeTeam(), R:makeTeam() };
@@ -43,6 +44,7 @@ function startFight({ skipIntro = false } = {}) {
   S.tickTimer = setInterval(tick, 100);
   if (skipIntro) { TEAMS.forEach(t => pose(t, 'guard')); return; } // 中途进来的老师直接看现场
   S.introStartedAt = Date.now();
+  S.introMinMs = Sfx.introDuration?.(TEAMS.map(t=>CHARS[S.chars[t]]))||0;
   TEAMS.forEach(t => {
     const c = CHARS[S.chars[t]];
     pose(t, Sprite.duration(c, 'intro') ? 'intro' : 'guard');
@@ -52,7 +54,7 @@ function startFight({ skipIntro = false } = {}) {
 }
 function updateIntro() {
   const elapsed = Date.now() - S.introStartedAt;
-  let done = true;
+  let done = elapsed >= (S.introMinMs||0);
   for (const t of TEAMS) {
     const ms = Sprite.duration(CHARS[S.chars[t]], 'intro');
     if (elapsed < ms) done = false;
@@ -174,8 +176,16 @@ function recordProgress() {
   S.perfectNow = answered > 0 && S.stats[me].bad === 0;      // 满分 = 这一场没有答错、没有超时
   S.unlockedNow = Progress.record(!S.winner ? 'draw' : S.winner === me ? 'win' : 'lose', S.perfectNow);
 }
-function endPoses() { const w = S.winner; if (!w) return TEAMS.forEach(t => { const f = fighter(t); f.dataset.pose = 'draw'; Sprite.showDraw(f, CHARS[S.chars[t]]); Sfx.play('whiff', CHARS[S.chars[t]], { level:.65 }); });   // 平局：统一完整播放各自的 Whiff
-  if (w) { Sfx.play('win', CHARS[S.chars[w]]); pose(w, 'win'); const o = other(w); if (S.hp[o] === 0) { if (fighter(o).dataset.pose !== 'ko') pose(o, 'ko'); } else pose(o, 'miss'); } }
+function endPoses() {
+  const w = S.winner, changed = S.outcomeAudioWinner !== w;
+  if(changed){ Sfx.cancelOutcome?.(); S.outcomeAudioWinner=w; }
+  if (!w) return TEAMS.forEach(t => { const f = fighter(t); f.dataset.pose = 'draw'; Sprite.showDraw(f, CHARS[S.chars[t]]); Sfx.play('whiff', CHARS[S.chars[t]], { level:.65 }); });   // 平局：统一完整播放各自的 Whiff
+  if (w) { const o = other(w);
+    if(changed){
+      if(typeof Sfx.playOutcome==='function')Sfx.playOutcome(CHARS[S.chars[w]],CHARS[S.chars[o]]);
+      else Sfx.play('win', CHARS[S.chars[w]]);
+    }
+    pose(w, 'win'); if (S.hp[o] === 0) { if (fighter(o).dataset.pose !== 'ko') pose(o, 'ko'); } else pose(o, 'miss'); } }
 function onOver(m) {
   if (S.phase === 'playing' && S.intro) { S.introPending.push(m); return; }
   if (S.phase === 'playing') return finishGame(m.reason, m.w);
@@ -207,6 +217,7 @@ function resumeGame() {
 // ---------- 离开 / 重来 ----------
 function resetBoard() {
   stopClock(); clearTimeout(S.finishTimer); clearTimeout(S.cdTimer); clearEffects();
+  Sfx.cancelOutcome?.(); S.outcomeAudioWinner=undefined;
   Object.assign(S, { phase:'idle', starting:false, paused:null, winner:null, resultReady:false, intro:false, introPending:[] });
 }
 function toMenu() {
