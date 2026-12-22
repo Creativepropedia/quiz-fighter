@@ -1,3 +1,34 @@
+// Money Battle V4.0 — additive visual-only bridge. V3.3 combat/audio behavior below stays intact.
+// Optional assets are loaded in the background; the old spark is used if VFX is unavailable.
+// No index.html, audio.js, game.js, net.js, roster or sprite changes.
+(() => {
+  try {
+    if(typeof window==='undefined'||!document.head) return;
+    const version='4.0';
+    const url=p=>new URL(p+'?v='+version,document.baseURI).href;
+    const load=(path,done)=>{
+      const n=document.createElement('script');n.src=url(path);n.async=true;
+      if(done){n.onload=done;n.onerror=done;}
+      document.head.appendChild(n);
+    };
+    const css=document.createElement('link');css.rel='stylesheet';css.href=url('css/vfx.css');document.head.appendChild(css);
+    // If presets fail, the engine can still display a generic impact. Never block boot.
+    load('effects/presets.js',()=>load('js/vfx-engine.js'));
+  } catch (_) { /* old V3.3 effects stay available */ }
+})();
+function emitCombatVfx(kind, from, to, hit, duration) {
+  try {
+    const engine=typeof window!=='undefined'&&window.MoneyBattleVFX;
+    if(!engine?.emit)return false;
+    const dir=from==='L'?1:-1;
+    const anchor={...hit,x:hit.x-dir*hit.w*.18,ground:hit.y+hit.h*.62};
+    return !!engine.emit(stage(),{kind,character:CHARS[S.chars[from]],dir,hit:anchor,
+      attacker:point(from,.38),duration,paused:()=>!!S.paused||S.screen!=='fight'});
+  } catch (_) { return false; }
+}
+function clearCombatVfx() {
+  try { if(typeof window!=='undefined')window.MoneyBattleVFX?.clear(); } catch (_) {}
+}
 // ---------- 格斗动画 ----------
 function pose(t, p) { const f = fighter(t); f.dataset.pose = p; Sprite.show(f, p); }
 function point(t, fy) { const s = stage().getBoundingClientRect(), r = fighter(t).getBoundingClientRect(); return { x:r.left - s.left + r.width / 2, y:r.top - s.top + r.height * fy, w:r.width, h:r.height }; }
@@ -10,6 +41,7 @@ function fx(cls, x, y, content, ms) {
 }
 function announce(content, cls) { fx('announce ' + (cls || ''), null, null, content, cls ? 1700 : 900); }
 function clearEffects() {
+  clearCombatVfx();
   S.fxTimers.forEach(clearTimeout); S.fxTimers = [];
   S.visualUntil = 0; S.koUntil = 0; S.koWinner = null;
   $$('.fx').forEach(n => n.remove());
@@ -31,10 +63,11 @@ function attackVisual(from, to, ko) {
     pose(from, action); pose(to, 'hurt');
     Sfx.play(action === 'jab' ? 'punch' : 'kick', CHARS[S.chars[from]]);
     Sfx.play('hit', CHARS[S.chars[to]], { level:.48 });
-    fx('spark big', b.x - dir * b.w * .18, b.y, '', 520);
+    const enhanced = emitCombatVfx(action === 'jab' ? 'punch' : 'kick', from, to, b);
+    if (!enhanced) fx('spark big', b.x - dir * b.w * .18, b.y, '', 520);
     fx('num', b.x + dir * b.w * .25, b.y - b.h * .08, '−' + CONFIG.DMG, 900);
     fx('combo ' + from, null, null, `<b>${CHARS[S.chars[from]][S.lang].move}!</b>`, 850);
-    shake(ko ? 13 : 7);
+    shake(ko ? 13 : enhanced && action === 'jab' ? 5 : 7);
   });
   later(DASH_MS + 650, () => {
     fa.getAnimations().forEach(x => x.cancel()); fa.animate([{ transform:`translateX(${dx}px)` }, { transform:'translateX(0)' }], { duration:150, easing:'ease-out' });
@@ -61,13 +94,14 @@ function cinematicKO(from, to) {
     const p = point(to, .38);
     pose(from, 'special'); pose(to, 'launch');
     Sfx.play('special', a); Sfx.play('hit', b, { level:.38 });
-    fx('spark big', p.x - dir * p.w * .18, p.y, '', 520);
+    if (!emitCombatVfx('special', from, to, p, specialMs)) fx('spark big', p.x - dir * p.w * .18, p.y, '', 520);
     fx('num', p.x + dir * p.w * .25, p.y - p.h * .08, '−' + CONFIG.DMG, 900);
     fx('combo ' + from, null, null, `<b>${a[S.lang].move}!</b>`, 850);
     shake(13);
   });
   later(DASH_MS + launchMs, () => {
     pose(to, 'ko'); announce('K.O.', 'ko'); Sfx.play('ko', a); Sfx.playVoice?.('ko', b);
+    emitCombatVfx('ko', from, to, point(to,.38));
   });
   later(DASH_MS + specialMs, () => {
     fa.getAnimations().forEach(x => x.cancel());
