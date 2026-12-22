@@ -1,12 +1,12 @@
-// Money Battle 5.1 — visual-only painted sprite + pre-rendered PixelFX compositor.
+// Money Battle 5.1.1 — visual-only painted sprite + pre-rendered PixelFX compositor.
 // No changes to game clock, HP, questions, animation playback, audio or transport.
 (() => {
  'use strict';
  if(typeof window==='undefined'||typeof document==='undefined')return;
  const fallback=window.MoneyBattleVFX;
- if(fallback?.version==='5.1')return;
+ if(fallback?.version==='5.1.1')return;
  const M=window.MoneyBattleVFXAssets;if(!M||!M.assets||!M.roles)return;
- const VERSION='5.1', MAX_EVENTS=8, MAX_PIXELS=610000, MAX_CACHE=25000000, MAX_LOAD=3;
+ const VERSION='5.1.1', ASSET_VERSION='5.1', MAX_EVENTS=8, MAX_PIXELS=610000, MAX_CACHE=25000000, MAX_LOAD=3;
  const clamp=(n,a,b)=>Math.max(a,Math.min(b,n)), mix=(a,b,t)=>a+(b-a)*t, ease=t=>1-(1-clamp(t,0,1))**2;
  const aliases={'abacus-master':'budget-queen','budget-bear':'greedy-bear'};
  function idOf(c){let id=String(c?.id??c??'').trim().toLowerCase().replace(/[ ._]+/g,'-');return aliases[id]||id}
@@ -38,7 +38,7 @@
     const finish=ok=>{if(r.state!=='loading')return;r.state=ok?'ready':'missing';if(!ok)r.img=null;r.touch=++stamp;loading--;r.done(ok);prune();pump()};
     img.onload=()=>finish(img.naturalWidth===a.w*a.cols&&img.naturalHeight===a.h*Math.ceil(a.n/a.cols));
     img.onerror=()=>finish(false);
-    img.src=new URL('effects/v5/'+a.file+'?v='+VERSION,document.baseURI).href;
+    img.src=new URL('effects/v5/'+a.file+'?v='+ASSET_VERSION,document.baseURI).href;
    }catch(_){r.state='missing';r.img=null;loading--;r.done(false);pump()}
   }
  }
@@ -152,20 +152,20 @@
    if(!rm){
     bg.save();bg.fillStyle=r.dark;bg.globalAlpha=(b?.25:.12)*Math.sin(Math.PI*p);bg.fillRect(0,0,W,H);bg.restore();
     glow(bg,X,Y,Math.min(W*.55,H*.8),r.glow,.45*Math.sin(Math.PI*p));
-    // Each role's placement is distinct. No geometric substitute for the painted core.
+    // Keep the original environment particles; only the single full-size main illustration is drawn below.
     switch(r.style){
-     case 'fist': sub(bg,secondary,p,ax-dir*H*.06,g,sc*1.21,.60,dir);art(bg,role,p-.15,W*.13,H*.52,h*.40,1.15,.42,dir);break;
-     case 'stars':sub(bg,secondary,p,W*.48,g,s, .73,dir);art(bg,role,p-.15,W*.16,H*.25,h*.37,1,.55,dir);art(bg,role,p-.24,W*.86,H*.34,h*.30,1,.43,dir);break;
-     case 'pressure':sub(bg,secondary,p,X,g,sc*1.35,.67,dir);art(bg,role,p-.18,W*.18,g-h*.24,h*.47,1.32,.45,dir);break;
-     case 'jade':sub(bg,secondary,p,X,g,s,.70,dir);art(bg,role,p-.10,W*.23,H*.26,h*.42,1,.53,dir);art(bg,role,p-.28,W*.84,H*.35,h*.33,1,.43,-dir);break;
-     case 'cyber':sub(bg,secondary,p,X,g,s,.70,dir);art(bg,role,p-.09,W*.16,H*.30,h*.38,1.2,.47,dir);break;
-     case 'thrust':sub(bg,secondary,p,ax-dir*H*.08,y,sc*1.24,.65,dir);art(bg,role,p-.13,W*.2,H*.43,h*.35,1.55,.51,dir);break;
+     case 'fist': sub(bg,secondary,p,ax-dir*H*.06,g,sc*1.21,.60,dir);break;
+     case 'stars':sub(bg,secondary,p,W*.48,g,s, .73,dir);break;
+     case 'pressure':sub(bg,secondary,p,X,g,sc*1.35,.67,dir);break;
+     case 'jade':sub(bg,secondary,p,X,g,s,.70,dir);break;
+     case 'cyber':sub(bg,secondary,p,X,g,s,.70,dir);break;
+     case 'thrust':sub(bg,secondary,p,ax-dir*H*.08,y,sc*1.24,.65,dir);break;
      case 'gem':sub(bg,secondary,p,X,g,s,.76,dir);for(let j=0;j<4;j++){let xx=W*(.12+j*.255),yy=H*(.18+(j%2)*.24);sub(bg,roleKey(role,'gem'),(p+j*.19)%1,xx,yy+H*.15,sc*.7,.68*Math.sin(Math.PI*p),dir)}break;
-     case 'combo':for(let j=0;j<3;j++){sub(fg,secondary,p*1.8-j*.20,x+dir*(j-1)*H*.09,y+(j%2)*H*.12+sc*12,sc*.92,.54,dir)}art(bg,role,p-.18,W*.19,H*.40,h*.42,1.2,.50,dir);break;
+     case 'combo':for(let j=0;j<3;j++){sub(fg,secondary,p*1.8-j*.20,x+dir*(j-1)*H*.09,y+(j%2)*H*.12+sc*12,sc*.92,.54,dir)}break;
      case 'quake':sub(bg,secondary,p,X,g,sc*1.65,.77,dir);sub(bg,'common/dust',p,W*.19,g,sc*1.25,.65,dir);sub(bg,'common/dust',p-.12,W*.81,g,sc*1.1,.57,dir);break;
-     case 'paper':sub(bg,secondary,p,W*.50,g,s*1.32,.76,dir);art(bg,role,p-.15,W*.18,H*.32,h*.40,1.2,.48,dir);break;
-     case 'divine':sub(bg,secondary,p,X,g,s*1.30,.74,dir);sub(bg,secondary,p-.08,W*.20,g,sc*1.1,.39,dir);sub(bg,secondary,p-.12,W*.86,g,sc*1.1,.39,dir);art(bg,role,p-.12,W*.13,g-h*.22,h*.56,.80,.60,dir);art(bg,role,p-.24,W*.88,g-h*.25,h*.66,.78,.52,dir);sub(bg,roleKey(role,'star'),p,W*.54,g,sc*1.7,.59,dir);sub(fg,roleKey(role,'smite'),p+.08,X,g,sc*1.5,.38,dir);break;
-     case 'rupture':sub(bg,secondary,p,X,g,sc*1.40,.77,dir);art(bg,role,p-.12,W*.15,H*.38,h*.45,1.45,.54,dir,-.12);art(bg,role,p-.20,W*.88,H*.27,h*.46,1.40,.44,-dir,.12);sub(fg,roleKey(role,'crit'),p,X+dir*H*.10,g-H*.08,sc*1.1,.49,dir);break;
+     case 'paper':sub(bg,secondary,p,W*.50,g,s*1.32,.76,dir);break;
+     case 'divine':sub(bg,secondary,p,X,g,s*1.30,.74,dir);sub(bg,secondary,p-.08,W*.20,g,sc*1.1,.39,dir);sub(bg,secondary,p-.12,W*.86,g,sc*1.1,.39,dir);sub(bg,roleKey(role,'star'),p,W*.54,g,sc*1.7,.59,dir);sub(fg,roleKey(role,'smite'),p+.08,X,g,sc*1.5,.38,dir);break;
+     case 'rupture':sub(bg,secondary,p,X,g,sc*1.40,.77,dir);sub(fg,roleKey(role,'crit'),p,X+dir*H*.10,g-H*.08,sc*1.1,.49,dir);break;
     }
    }
    // Main sprite behind the existing attacker AND victim, matching the approved pilot.
