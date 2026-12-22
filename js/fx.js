@@ -1,10 +1,10 @@
-// Money Battle V4.0 — additive visual-only bridge. V3.3 combat/audio behavior below stays intact.
+// Money Battle V5.1 — additive visual-only bridge. V3.3 combat/audio behavior below stays intact.
 // Optional assets are loaded in the background; the old spark is used if VFX is unavailable.
 // No index.html, audio.js, game.js, net.js, roster or sprite changes.
 (() => {
   try {
     if(typeof window==='undefined'||!document.head) return;
-    const version='4.0';
+    const version='5.1';
     const url=p=>new URL(p+'?v='+version,document.baseURI).href;
     const load=(path,done)=>{
       const n=document.createElement('script');n.src=url(path);n.async=true;
@@ -13,7 +13,7 @@
     };
     const css=document.createElement('link');css.rel='stylesheet';css.href=url('css/vfx.css');document.head.appendChild(css);
     // If presets fail, the engine can still display a generic impact. Never block boot.
-    load('effects/presets.js',()=>load('js/vfx-engine.js'));
+    load('effects/presets.js',()=>load('js/vfx-fallback.js',()=>load('js/vfx-engine.js')));
   } catch (_) { /* old V3.3 effects stay available */ }
 })();
 function emitCombatVfx(kind, from, to, hit, duration) {
@@ -26,13 +26,26 @@ function emitCombatVfx(kind, from, to, hit, duration) {
       attacker:point(from,.38),duration,paused:()=>!!S.paused||S.screen!=='fight'});
   } catch (_) { return false; }
 }
+function emitTravelVfx(kind, from, start, dx, duration) {
+  try {
+    const engine=typeof window!=='undefined'&&window.MoneyBattleVFX;
+    if(!engine?.emit)return false;
+    const chest={...start,y:start.y-start.h*.12,ground:start.y+start.h*.50};
+    return !!engine.emit(stage(),{kind,character:CHARS[S.chars[from]],dir:from==='L'?1:-1,
+      attacker:chest,hit:{...chest,x:chest.x+dx},duration,paused:()=>!!S.paused||S.screen!=='fight'});
+  } catch (_) {return false;}
+}
+function secretVfxRole(c) {return ['money-god','mr-million'].includes(String(c?.id||'').toLowerCase().trim().replace(/[ ._]+/g,'-'));}
 function clearCombatVfx() {
   try { if(typeof window!=='undefined')window.MoneyBattleVFX?.clear(); } catch (_) {}
 }
 // ---------- 格斗动画 ----------
 function pose(t, p) { const f = fighter(t); f.dataset.pose = p; Sprite.show(f, p); }
 function point(t, fy) { const s = stage().getBoundingClientRect(), r = fighter(t).getBoundingClientRect(); return { x:r.left - s.left + r.width / 2, y:r.top - s.top + r.height * fy, w:r.width, h:r.height }; }
-function shake(px) { stage().animate([0, 1, 2, 3, 4, 5].map(i => ({ transform:i === 5 ? 'none' : `translate(${(i % 2 ? -1 : 1) * px}px,${(i % 3 - 1) * px * .6}px)` })), { duration:240, easing:'linear' }); }
+function shake(px) {
+  // Respect reduced-motion preference; camera-only transformation, no pose/time changes.
+  try {if(typeof window!=='undefined'&&window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return;} catch(_){}
+  stage().animate([0, 1, 2, 3, 4, 5].map(i => ({ transform:i === 5 ? 'none' : `translate(${(i % 2 ? -1 : 1) * px}px,${(i % 3 - 1) * px * .6}px)` })), { duration:240, easing:'linear' }); }
 function fx(cls, x, y, content, ms) {
   const n = document.createElement('div'); n.className = 'fx ' + cls;
   if (x !== null) { n.style.left = x + 'px'; n.style.top = y + 'px'; }
@@ -56,6 +69,7 @@ function attackVisual(from, to, ko) {
   const pa = point(from, .5), pb = point(to, .5), dx = dir * Math.max(0, (pb.x - pa.x) * dir - pa.w * 1.05);
   pose(from, 'dash');
   fa.animate([{ transform:'translateX(0)' }, { transform:`translateX(${dx}px)` }], { duration:DASH_MS, easing:'ease-in', fill:'forwards' });
+  emitTravelVfx('dash', from, pa, dx, DASH_MS);
   const ta = S.teams[from].token, tb = S.teams[to].token;
   later(DASH_MS, () => {
     const b = point(to, .38);
@@ -67,7 +81,7 @@ function attackVisual(from, to, ko) {
     if (!enhanced) fx('spark big', b.x - dir * b.w * .18, b.y, '', 520);
     fx('num', b.x + dir * b.w * .25, b.y - b.h * .08, '−' + CONFIG.DMG, 900);
     fx('combo ' + from, null, null, `<b>${CHARS[S.chars[from]][S.lang].move}!</b>`, 850);
-    shake(ko ? 13 : enhanced && action === 'jab' ? 5 : 7);
+    shake(enhanced ? (action === 'jab' ? 9 : 13) : 7);
   });
   later(DASH_MS + 650, () => {
     fa.getAnimations().forEach(x => x.cancel()); fa.animate([{ transform:`translateX(${dx}px)` }, { transform:'translateX(0)' }], { duration:150, easing:'ease-out' });
@@ -90,18 +104,20 @@ function cinematicKO(from, to) {
   S.koUntil = Date.now() + DASH_MS + Math.max(specialMs + retreatMs, launchMs + downMs);
   pose(from, 'dash');
   fa.animate([{ transform:'translateX(0)' }, { transform:`translateX(${dx}px)` }], { duration:DASH_MS, easing:'ease-in', fill:'forwards' });
+  emitTravelVfx('charge', from, pa, dx, DASH_MS);
   later(DASH_MS, () => {
     const p = point(to, .38);
     pose(from, 'special'); pose(to, 'launch');
     Sfx.play('special', a); Sfx.play('hit', b, { level:.38 });
-    if (!emitCombatVfx('special', from, to, p, specialMs)) fx('spark big', p.x - dir * p.w * .18, p.y, '', 520);
+    const enhanced = emitCombatVfx('special', from, to, p, specialMs);
+    if (!enhanced) fx('spark big', p.x - dir * p.w * .18, p.y, '', 520);
     fx('num', p.x + dir * p.w * .25, p.y - p.h * .08, '−' + CONFIG.DMG, 900);
     fx('combo ' + from, null, null, `<b>${a[S.lang].move}!</b>`, 850);
-    shake(13);
+    shake(enhanced ? (secretVfxRole(a) ? 22 : 17) : 13);
   });
   later(DASH_MS + launchMs, () => {
     pose(to, 'ko'); announce('K.O.', 'ko'); Sfx.play('ko', a); Sfx.playVoice?.('ko', b);
-    emitCombatVfx('ko', from, to, point(to,.38));
+    if (emitCombatVfx('ko', from, to, point(to,.38), downMs)) shake(secretVfxRole(a) ? 16 : 11);
   });
   later(DASH_MS + specialMs, () => {
     fa.getAnimations().forEach(x => x.cancel());
