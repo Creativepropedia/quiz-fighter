@@ -1,8 +1,11 @@
-// Money Battle Audio V3.0 — layered original SFX, independent BGM/SFX volume,
+// Money Battle Audio V3.2 — original combat SFX, optional character voice layer, BGM/SFX/voice volumes,
 // opt-in browser playback, custom per-character overrides, no combat/network rules.
 const Sfx = (() => {
   const AC = window.AudioContext || window.webkitAudioContext;
   const EVENTS = ['intro','punch','kick','hit','special','whiff','ko','win'];
+  const VOICE_EVENTS = ['intro','punch','kick','hit','special','ko','win'];
+  const VOICE_LEVEL = {intro:.72,punch:.58,kick:.58,hit:.21,special:.92,ko:.24,win:.86};
+  const VICTORY_FILE = 'audio/common/victory.mp3';
   const PACKS = new Set(['ah-chye','penny','boss-lim','budget-queen','scam-buster','startup-kid',
     'rich-auntie','boxing-kangaroo','greedy-bear','mr-worker','money-god','mr-million']);
   const PACK_ALIASES = { 'abacus-master':'budget-queen', 'budget-bear':'greedy-bear' };
@@ -15,12 +18,14 @@ const Sfx = (() => {
     catch(e) { return fallback; }
   };
   const save = (key,value) => { try { localStorage.setItem(key,String(value)); } catch(e) {} };
-  let muted = read('mb-mute',0) === 1, bgmVolume = read('mb-bgm-volume',.30), sfxVolume = read('mb-sfx-volume',.75);
-  let ctx = null, sfxBus = null, limiter = null, interacted = false;
+  let muted = read('mb-mute',0) === 1, bgmVolume = read('mb-bgm-volume',.30), sfxVolume = read('mb-sfx-volume',.75), voiceVolume = read('mb-voice-volume',.75);
+  let ctx = null, sfxBus = null, voiceBus = null, limiter = null, interacted = false;
   let music = null, musicPending = false, musicBlocked = false, scene = 'menu', paused = false, lang = 'zh';
   let duckUntil = 0, duckTimer = null, fadeTimer = null, musicTarget = null;
   let controls = null;
   const decoded = new Map(), loading = new Map(), failed = new Set(), active = new Set();
+  const voiceActive = new Map();
+  let lastAttackVoice = -Infinity, lastHitVoice = -Infinity, introVoiceUntil = 0;
   const url = path => new URL(path,document.baseURI).href;
 
   // All built-in character MP3 files were synthesized from oscillators and filtered noise;
@@ -34,7 +39,15 @@ const Sfx = (() => {
     const custom = c.sfx?.[name] || c.sfx?.[LEGACY[name]];
     const pack = packId(c), files = [];
     if (typeof custom === 'string' && custom) files.push(url(`characters/${c.id}/${custom}`));
+    if (name==='win') files.push(url(VICTORY_FILE)); // shared original victory sting, custom wins retain priority
     if (PACKS.has(pack) && EVENTS.includes(name)) files.push(url(`audio/sfx/${pack}/${name}.mp3`));
+    return [...new Set(files)];
+  }
+  function voicePaths(name,c) {
+    if (!c || !VOICE_EVENTS.includes(name)) return [];
+    const pack=packId(c), custom=c.voice?.[name], files=[];
+    if(typeof custom==='string'&&custom)files.push(url(`characters/${c.id}/${custom}`));
+    if(PACKS.has(pack))files.push(url(`audio/voice/${pack}/${name}.mp3`));
     return [...new Set(files)];
   }
   function ensureContext() {
@@ -43,10 +56,11 @@ const Sfx = (() => {
       if (!ctx) {
         ctx = new AC();
         sfxBus = ctx.createGain(); sfxBus.gain.value = muted ? 0 : sfxVolume;
+        voiceBus = ctx.createGain(); voiceBus.gain.value = muted ? 0 : voiceVolume;
         limiter = ctx.createDynamicsCompressor();
         limiter.threshold.value = -15; limiter.knee.value = 16; limiter.ratio.value = 4;
         limiter.attack.value = .005; limiter.release.value = .14;
-        sfxBus.connect(limiter); limiter.connect(ctx.destination);
+        sfxBus.connect(limiter); voiceBus.connect(limiter); limiter.connect(ctx.destination);
       }
       if (interacted && ctx.state === 'suspended') { const result = ctx.resume(); result?.catch?.(()=>{}); }
       return ctx;
@@ -64,12 +78,49 @@ const Sfx = (() => {
     }).catch(() => { failed.add(path); return null; }).finally(() => loading.delete(path));
     loading.set(path,pending); return pending;
   }
-  function playBuffer(buffer,level) {
-    if (!ctx || !sfxBus) return;
+  function playBuffer(buffer,level,bus=sfxBus,delay=0,voiceEvent=null) {
+    if (!ctx || !bus) return;
     const a = ctx.createBufferSource(), gain = ctx.createGain();
-    a.buffer = buffer; gain.gain.value = level; a.connect(gain); gain.connect(sfxBus);
-    active.add(a); a.onended = () => { active.delete(a); try { a.disconnect(); gain.disconnect(); } catch(e) {} };
-    a.start();
+    a.buffer = buffer; gain.gain.value = level; a.connect(gain); gain.connect(bus);
+    active.add(a);
+    if(voiceEvent)voiceActive.set(a,voiceEvent);
+    a.onended = () => { active.delete(a); voiceActive.delete(a); try { a.disconnect(); gain.disconnect(); } catch(e) {} };
+    a.start(ctx.currentTime+Math.max(0,delay));
+    return a;
+  }
+  // Optional, independent voice bus. Never generate a synthetic fallback grunt on a failed load.
+  function playVoice(name,c,options={}) {
+    if(muted||voiceVolume===0||document.hidden||paused||!c||!VOICE_EVENTS.includes(name))return;
+    try {
+      if(!ensureContext()||!voiceBus||ctx.state!=='running')return;
+      const files=voicePaths(name,c), buffer=files.map(f=>decoded.get(f)).find(Boolean);
+      for(const f of files)if(!decoded.has(f)&&!failed.has(f))loadSample(f);
+      if(!buffer)return; // no late/stale voice and no interruption to combat
+      const level=clamp(VOICE_LEVEL[name]*clamp(options.level??1));
+      if(!level)return;
+      const now=ctx.currentTime, isAttack=name==='punch'||name==='kick';
+      if(isAttack&&(now-lastAttackVoice<.10||voiceActive.size>=3))return;
+      if(name==='hit'&&(now-lastHitVoice<.12||voiceActive.size>=3))return;
+      if(isAttack)lastAttackVoice=now;
+      if(name==='hit')lastHitVoice=now;
+      let delay=0;
+      // Both intro sprites start together, but their short spoken lines alternate.
+      if(name==='intro'){
+        delay=Math.max(0,introVoiceUntil-now);
+        if(delay>1.10)return;
+        introVoiceUntil=now+delay+buffer.duration+.075;
+      }else if(name==='win'){
+        delay=.43; // let the shared victory sting make its opening impact
+      }
+      if(name==='special'||name==='ko'||name==='win'){
+        // Clear only low-priority voice layers, not the physical impacts.
+        for(const [a,e] of voiceActive)if(e==='punch'||e==='kick'||e==='hit'){
+          try{a.stop();}catch(err){} voiceActive.delete(a);active.delete(a);
+        }
+      }
+      if(DUCK_MS[name])duck(Math.max(DUCK_MS[name],Math.min(8000,(buffer.duration+delay)*1000+100)));
+      playBuffer(buffer,level,voiceBus,delay,name);
+    }catch(e){} // voice is cosmetic; gameplay is always independent
   }
 
   // Common arcade sounds and instant fallback if a file is unavailable or not yet decoded.
@@ -106,14 +157,21 @@ const Sfx = (() => {
       a.connect(g);a.start(t0);a.stop(t0+dur);
     }
   }
+  function stopVoices() {
+    for(const a of voiceActive.keys()){try{a.stop();}catch(e){}active.delete(a);}
+    voiceActive.clear();lastAttackVoice=-Infinity;lastHitVoice=-Infinity;introVoiceUntil=0;
+  }
+  function stopSfx() {
+    for(const a of active)if(!voiceActive.has(a)){try{a.stop();}catch(e){}active.delete(a);}
+  }
   function stopEffects() {
-    for (const a of active) { try { a.stop(); } catch(e) {} }
-    active.clear();
+    stopVoices();stopSfx();active.clear();
   }
   function setBusLevel() {
-    if (sfxBus) {
-      try { sfxBus.gain.cancelScheduledValues(ctx.currentTime);sfxBus.gain.setTargetAtTime(muted?0:sfxVolume,ctx.currentTime,.015); }
-      catch(e) { sfxBus.gain.value=muted?0:sfxVolume; }
+    for(const [bus,volume] of [[sfxBus,sfxVolume],[voiceBus,voiceVolume]]){
+      if(!bus)continue;
+      try {bus.gain.cancelScheduledValues(ctx.currentTime);bus.gain.setTargetAtTime(muted?0:volume,ctx.currentTime,.015);}
+      catch(e){bus.gain.value=muted?0:volume;}
     }
   }
 
@@ -168,16 +226,17 @@ const Sfx = (() => {
   window.addEventListener('pagehide',()=>{stopEffects();if(music)music.pause();});
 
   const wording = {
-    zh:{settings:'音频设置',bgm:'背景音乐',sfx:'战斗音效',mute:'全部静音',unmute:'取消静音',close:'完成',test:'试听音效',note:'调节音量不会暂停联机或答题。'},
-    en:{settings:'Audio settings',bgm:'Background music',sfx:'Sound effects',mute:'Mute all',unmute:'Unmute',close:'Done',test:'Test SFX',note:'Changing volume does not pause the match.'}
+    zh:{settings:'音频设置',bgm:'背景音乐',sfx:'战斗音效',voice:'角色语音',mute:'全部静音',unmute:'取消静音',close:'完成',test:'试听音效',note:'调节音量不会暂停联机或答题。'},
+    en:{settings:'Audio settings',bgm:'Background music',sfx:'Sound effects',voice:'Character voices',mute:'Mute all',unmute:'Unmute',close:'Done',test:'Test SFX',note:'Changing volume does not pause the match.'}
   };
   function updateControls() {
     if (!controls) return;
     const t=wording[lang]||wording.en;
     controls.title.textContent=t.settings;
-    controls.bgmLabel.textContent=t.bgm;controls.sfxLabel.textContent=t.sfx;
+    controls.bgmLabel.textContent=t.bgm;controls.sfxLabel.textContent=t.sfx;controls.voiceLabel.textContent=t.voice;
     controls.bgm.value=String(Math.round(bgmVolume*100));controls.sfx.value=String(Math.round(sfxVolume*100));
     controls.bgmValue.textContent=controls.bgm.value+'%';controls.sfxValue.textContent=controls.sfx.value+'%';
+    controls.voice.value=String(Math.round(voiceVolume*100));controls.voiceValue.textContent=controls.voice.value+'%';
     const main=document.getElementById('muteBtn');if(main)main.textContent=lang==='zh'?(muted?'全部声音：关':'全部声音：开'):(muted?'All sound: off':'All sound: on');
     controls.mute.textContent=muted?t.unmute:t.mute;controls.mute.setAttribute('aria-pressed',String(muted));
     controls.close.textContent=t.close;controls.test.textContent=t.test;controls.note.textContent=t.note;
@@ -200,6 +259,8 @@ const Sfx = (() => {
         <input id="mbBgm" type="range" min="0" max="100" step="1">
         <div class="mb-audio-row"><label for="mbSfx" id="mbSfxLabel">战斗音效</label><output id="mbSfxValue" for="mbSfx"></output></div>
         <input id="mbSfx" type="range" min="0" max="100" step="1">
+        <div class="mb-audio-row"><label for="mbVoice" id="mbVoiceLabel">角色语音</label><output id="mbVoiceValue" for="mbVoice"></output></div>
+        <input id="mbVoice" type="range" min="0" max="100" step="1">
         <p id="mbAudioNote"></p><div class="mb-audio-actions">
         <button class="ghost" type="button" id="mbAudioMute">全部静音</button>
         <button class="ghost" type="button" id="mbAudioTest">试听音效</button>
@@ -207,7 +268,7 @@ const Sfx = (() => {
       </dialog>`);
       const q=id=>document.getElementById(id);
       controls={dialog:q('mbAudioDialog'),title:q('mbAudioTitle'),bgmLabel:q('mbBgmLabel'),sfxLabel:q('mbSfxLabel'),
-        bgm:q('mbBgm'),sfx:q('mbSfx'),bgmValue:q('mbBgmValue'),sfxValue:q('mbSfxValue'),
+        bgm:q('mbBgm'),sfx:q('mbSfx'),bgmValue:q('mbBgmValue'),sfxValue:q('mbSfxValue'),voiceLabel:q('mbVoiceLabel'),voice:q('mbVoice'),voiceValue:q('mbVoiceValue'),
         mute:q('mbAudioMute'),close:q('mbAudioClose'),test:q('mbAudioTest'),note:q('mbAudioNote'),
         buttons:[q('mbAudioMenu'),q('mbAudioSelect'),q('mbAudioFight')].filter(Boolean)};
       for(const b of controls.buttons)b.addEventListener('click',()=>{updateControls();if(!controls.dialog.open)controls.dialog.showModal();});
@@ -215,28 +276,41 @@ const Sfx = (() => {
       controls.mute.addEventListener('click',()=>api.toggle());
       controls.test.addEventListener('click',async()=>{
         controls.test.disabled=true;
-        try {const c={id:'ah-chye'};await Promise.all(paths('punch',c).map(loadSample));api.play('punch',c);}
+        try {const c={id:'ah-chye'};await Promise.all([...paths('punch',c),...voicePaths('punch',c)].map(loadSample));api.play('punch',c);}
         finally{controls.test.disabled=false;}
       });
       controls.bgm.addEventListener('input',()=>api.setVolume('bgm',Number(controls.bgm.value)/100));
       controls.sfx.addEventListener('input',()=>api.setVolume('sfx',Number(controls.sfx.value)/100));
+      controls.voice.addEventListener('input',()=>api.setVolume('voice',Number(controls.voice.value)/100));
       updateControls();
     } catch(e) { console.warn('[Money Battle] Audio settings:',e);controls=null; }
   }
 
   const api = {
     muted:()=>muted,
-    volumes:()=>({bgm:bgmVolume,sfx:sfxVolume,muted}),
+    volumes:()=>({bgm:bgmVolume,sfx:sfxVolume,voice:voiceVolume,muted}),
     setVolume(kind,value) {
       if(kind==='bgm'){bgmVolume=clamp(value);save('mb-bgm-volume',bgmVolume);musicBlocked=false;syncMusic();}
-      else if(kind==='sfx'){sfxVolume=clamp(value);save('mb-sfx-volume',sfxVolume);setBusLevel();if(!sfxVolume)stopEffects();}
+      else if(kind==='sfx'){sfxVolume=clamp(value);save('mb-sfx-volume',sfxVolume);setBusLevel();if(!sfxVolume)stopSfx();}
+      else if(kind==='voice'){voiceVolume=clamp(value);save('mb-voice-volume',voiceVolume);setBusLevel();if(!voiceVolume)stopVoices();}
       updateControls();
     },
     toggle() {
       muted=!muted;save('mb-mute',muted?1:0);setBusLevel();if(muted){stopEffects();resetDuck();}
       musicBlocked=false;syncMusic();updateControls();
     },
-    preload(c) { return Promise.all(EVENTS.flatMap(name=>paths(name,c)).map(loadSample)); },
+    preload(c) { return Promise.all([...new Set([...EVENTS.flatMap(name=>paths(name,c)),...VOICE_EVENTS.flatMap(name=>voicePaths(name,c))])].map(loadSample)); },
+    playVoice,
+    async auditVoice(chars) {
+      const rows=await Promise.all(chars.map(async c=>{
+        const results=await Promise.all(VOICE_EVENTS.map(async name=>{
+          for(const file of voicePaths(name,c))if(await loadSample(file))return file.includes('/characters/')?'CUSTOM':'OK';
+          return 'MISSING';
+        }));
+        return {character:c.id,pack:packId(c),ready:results.filter(x=>x!=='MISSING').length+'/7',...Object.fromEntries(VOICE_EVENTS.map((name,i)=>[name,results[i]]))};
+      }));
+      console.table(rows);return rows;
+    },
     // Optional deployment check, independent of game state: exactly which role files can decode.
     async audit(chars) {
       const rows = await Promise.all(chars.map(async c=>{
@@ -251,7 +325,10 @@ const Sfx = (() => {
       console.table(rows);return rows;
     },
     play(name,c,options={}) {
-      if(muted || sfxVolume===0 || document.hidden || (paused && EVENTS.includes(name)))return;
+      if(muted || document.hidden || (paused && EVENTS.includes(name)))return;
+      // The KO impact belongs to the attacking role; the KO voice is routed explicitly to the victim in fx.js.
+      if(name!=='ko' && VOICE_EVENTS.includes(name))playVoice(name,c);
+      if(sfxVolume===0)return;
       try {
         const level=clamp(options.level??1);
         if(!level || !ensureContext())return;

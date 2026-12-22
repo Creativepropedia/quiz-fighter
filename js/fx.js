@@ -67,7 +67,7 @@ function cinematicKO(from, to) {
     shake(13);
   });
   later(DASH_MS + launchMs, () => {
-    pose(to, 'ko'); announce('K.O.', 'ko'); Sfx.play('ko', a);
+    pose(to, 'ko'); announce('K.O.', 'ko'); Sfx.play('ko', a); Sfx.playVoice?.('ko', b);
   });
   later(DASH_MS + specialMs, () => {
     fa.getAnimations().forEach(x => x.cancel());
