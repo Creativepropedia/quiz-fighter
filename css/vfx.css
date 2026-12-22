@@ -1,0 +1,27 @@
+/* Money Battle V4.0: game-only compositing layers, not sprite or battle styles. */
+.mb-vfx-layer {
+  position: absolute !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  max-width: none !important;
+  max-height: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  display: block;
+  pointer-events: none !important;
+  image-rendering: pixelated;
+  user-select: none;
+}
+.mb-vfx-back { z-index: 1; }
+.mb-vfx-front { z-index: 3; }
+/* K.O. wording/timing remains in the original animation; only its text styling is enhanced. */
+.stage.mb-vfx-ko .announce.ko {
+  color: #ffdb82;
+  -webkit-text-stroke-color: #5a1e17;
+  text-shadow: 3px 3px 0 #8f301c, -2px -2px 0 #fff0b8, 0 5px 0 #251014, 0 0 18px #ee7638;
+}
+@media(prefers-reduced-motion: reduce) {
+  .stage.mb-vfx-ko .announce.ko { text-shadow: 2px 2px 0 #8f301c, 0 4px 0 #251014; }
+}
