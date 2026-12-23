@@ -1,0 +1,4 @@
+/* V7.2: a single, scoped contact hold. The existing strip size and stage geometry never change. */
+#scr-fight #stage.mb72-hitstop .fighter .act.on .sprs {
+  animation-play-state: paused !important;
+}
