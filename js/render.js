@@ -18,7 +18,7 @@ function renderHP() {
 function hudName(t) { return (t === 'L' ? 'P1 ' : 'P2 ') + (S.online ? S.names[t] : CHARS[S.chars[t]][S.lang].name); }
 function renderTeam(t) {
   const L = T[S.lang], team = S.teams[t], pad = $('#pad-' + t), bubble = fighter(t).querySelector('.bubble');
-  pad.hidden = S.screen !== 'fight' || !viewer(t);
+  mb71Hidden(pad, S.screen !== 'fight' || !viewer(t));
   if (!viewer(t)) { bubble.className = 'bubble ' + (team.result || ''); bubble.textContent = team.result ? L[team.result] : S.phase === 'playing' && !S.intro ? L.thinking : ''; return; }
   if (S.intro) {
     bubble.className = 'bubble'; bubble.textContent = '';
@@ -27,9 +27,9 @@ function renderTeam(t) {
     pad.querySelector('.progress').textContent = '';
     pad.querySelector('.cat').textContent = '';
     pad.querySelector('.feedback').textContent = '';
-    pad.querySelector('.opts').hidden = true;
+    mb71Hidden(pad.querySelector('.opts'), true);
     const lockBtn = pad.querySelector('.lock');
-    lockBtn.hidden = S.spectator; lockBtn.disabled = true; lockBtn.textContent = L.lock;
+    mb71Hidden(lockBtn, S.spectator); lockBtn.disabled = true; lockBtn.textContent = L.lock;
     return;
   }
   const q = getQuestion(t);
@@ -38,12 +38,12 @@ function renderTeam(t) {
   const feedback = pad.querySelector('.feedback'), opts = pad.querySelector('.opts'), lockBtn = pad.querySelector('.lock'), qEl = pad.querySelector('.q');
   bubble.className = 'bubble ' + (team.result || '');
   bubble.textContent = team.status === 'active' ? (S.phase === 'over' ? '' : L.thinking) : team.status === 'feedback' ? L[team.result] : team.status === 'done' ? L.done : '';
-  if (!q) { qEl.textContent = L.done; opts.hidden = true; lockBtn.hidden = true; feedback.textContent = ''; pad.querySelector('.cat').textContent = ''; return; }
+  if (!q) { qEl.textContent = L.done; mb71Hidden(opts, true); mb71Hidden(lockBtn, true); feedback.textContent = ''; pad.querySelector('.cat').textContent = ''; return; }
   const text = q[S.lang], rival = S.teams[other(t)], playing = S.phase === 'playing' && !S.paused;
   // 对手还没答这一题时，不亮出选项对错，否则另一队看一眼就知道答案
   const revealOK = team.status === 'feedback' && rival.answered > team.index;
   pad.querySelector('.cat').textContent = CAT[q.c][S.lang];
-  qEl.textContent = text.q; opts.hidden = false; lockBtn.hidden = S.spectator;
+  qEl.textContent = text.q; mb71Hidden(opts, false); mb71Hidden(lockBtn, S.spectator);
   pad.querySelectorAll('.opt').forEach((b, i) => {
     const picked = team.selected === i, resolved = team.status === 'feedback';
     b.querySelector('span').textContent = text.o[i];
@@ -58,74 +58,77 @@ function renderTeam(t) {
   lockBtn.className = 'lock ' + (team.result || '');
   lockBtn.textContent = team.status === 'active' ? L.lock : team.status === 'feedback' ? L[team.result] : L.done;
 }
+function mb71Hidden(el,value){const v=!!value;if(el.hidden!==v)el.hidden=v;}
+function mb71Text(el,value){if(el.textContent!==String(value))el.textContent=value;}
 function renderSelect() {
   const L = T[S.lang], opp = S.online && !S.spectator ? oppPeer() : null;
-  $('#selRoom').textContent = S.online ? `${L.room}: ${S.room}` : '';
+  mb71Text($('#selRoom'), S.online ? `${L.room}: ${S.room}` : '');
   for (const t of TEAMS) {
     const el = $('#sel-' + t), p = pickOf(t), ctl = canControl(t), lp = pickOf('L');
     el.classList.toggle('ctl', ctl); el.classList.toggle('absent', !p); el.classList.toggle('ready', !!p && p.ready);
     el.classList.toggle('alt', t === 'R' && !!p && !!lp && lp.c === p.c);
-    el.querySelector('.pn').textContent = t === 'L' ? L.p1 : L.p2;
-    el.querySelector('.pname').textContent = S.online ? (p ? S.names[t] : L.waitOpp) : '';
+    mb71Text(el.querySelector('.pn'), t === 'L' ? L.p1 : L.p2);
+    mb71Text(el.querySelector('.pname'), S.online ? (p ? S.names[t] : L.waitOpp) : '');
     const c = p ? CHARS[p.c] : null, pv = el.querySelector('.pv'), key = p ? String(p.c) : '';
     if (pv.dataset.c !== key) { pv.dataset.c = key; pv.innerHTML = c ? fighterSVG(c, t === 'R') : ''; }
-    el.querySelector('.cname').textContent = c ? c[S.lang].name : '—';
-    el.querySelector('.cmove').textContent = c ? `${L.move}：${c[S.lang].move}` : '';
-    el.querySelector('.cquote').textContent = c ? `"${c[S.lang].quote}"` : '';
+    mb71Text(el.querySelector('.cname'), c ? c[S.lang].name : '—');
+    mb71Text(el.querySelector('.cmove'), c ? `${L.move}：${c[S.lang].move}` : '');
+    mb71Text(el.querySelector('.cquote'), c ? `"${c[S.lang].quote}"` : '');
     el.querySelectorAll('.tile').forEach((b, i) => {
       const lk = !Progress.isUnlocked(CHARS[i]);
       b.disabled = !ctl || !p || p.ready || S.starting || lk; b.classList.toggle('on', !!p && p.c === i); b.classList.toggle('locked', lk);
-      b.querySelector('.tn').textContent = lk ? L.lockHint(CHARS[i].unlock) : CHARS[i][S.lang].name;
+      mb71Text(b.querySelector('.tn'), lk ? L.lockHint(CHARS[i].unlock) : CHARS[i][S.lang].name);
     });
     const rb = el.querySelector('.rdy');
-    rb.hidden = S.spectator; rb.disabled = !ctl || !p || S.starting || (S.online && !opp);
-    rb.textContent = S.starting ? (S.lang === 'zh' ? '加载角色…' : 'Loading fighters…') : !ctl ? (p && p.ready ? L.oppReady : L.oppPicking) : S.online && !opp ? L.waitBtn : p.ready ? L.unready : L.ready;
+    mb71Hidden(rb, S.spectator); rb.disabled = !ctl || !p || S.starting || (S.online && !opp);
+    mb71Text(rb, S.starting ? (S.lang === 'zh' ? '加载角色…' : 'Loading fighters…') : !ctl ? (p && p.ready ? L.oppReady : L.oppPicking) : S.online && !opp ? L.waitBtn : p.ready ? L.unready : L.ready);
   }
 }
 function renderFight() {
   const L = T[S.lang], playing = S.phase === 'playing', over = S.phase === 'over';
   $('#scr-fight').classList.toggle('online', S.online && !S.spectator);
   $('#roomTag').textContent = S.online ? `${L.room}: ${S.room}` : '';
-  $('#pauseBtn').hidden = !playing || S.spectator;
+  mb71Hidden($('#pauseBtn'), !playing || S.spectator);
   for (const t of TEAMS) $('.hpbox.' + t + ' .hpname').textContent = hudName(t);
   renderTimers(); renderHP(); TEAMS.forEach(renderTeam);
   const cd = $('#cd');
-  cd.hidden = !(S.screen === 'fight' && S.intro && S.openingCountdownAt != null && S.countdown >= 0);
+  mb71Hidden(cd, !(S.screen === 'fight' && S.intro && S.openingCountdownAt != null && S.countdown >= 0));
   if (!cd.hidden) {
     const text = S.countdown > 0 ? String(S.countdown) : 'READY!';
     if (cd.textContent !== text) cd.textContent = text;
     cd.dataset.number = S.countdown > 0 ? '1' : '0';
   }
   const ended = over && S.resultReady, ovR = $('#ovResult');
-  ovR.hidden = !ended; $('#bottom').classList.toggle('ended', ended); $('#endBar').hidden = !ended;
-  $('#endBar [data-act="rematch"]').hidden = S.spectator;
+  mb71Hidden(ovR, !ended); $('#bottom').classList.toggle('ended', ended); mb71Hidden($('#endBar'), !ended);
+  mb71Hidden($('#endBar [data-act="rematch"]'), S.spectator);
   if (ended) {
     const w = S.winner;
     ovR.dataset.w = w || 'draw';
     $('#ovTitle').textContent = w ? L.win(S.names[w] || (w === 'L' ? L.p1 : L.p2)) : L.draw;
     $('#ovSub').textContent = `${w ? (w === 'L' ? L.sideL : L.sideR) + '　' : ''}HP ${S.hp.L} : ${S.hp.R}`;
-    $('#ovPerfect').hidden = !S.perfectNow;
+    mb71Hidden($('#ovPerfect'), !S.perfectNow);
     $('#ovUnlock').textContent = S.unlockedNow.length ? L.unlocked(S.unlockedNow.map(c => c[S.lang].name).join(' / ')) : '';
   }
   const ovP = $('#ovPause'), why = S.paused;
-  ovP.hidden = !(playing && why);
+  mb71Hidden(ovP, !(playing && why));
   if (!ovP.hidden) {
     $('#pTitle').textContent = why === 'net' ? L.netLost : why === 'left' ? L.oppLeft : L.paused;
     $('#pText').textContent = why === 'net' ? L.netLostSub : why === 'left' ? L.oppLeftSub : S.online ? L.pausedBy(S.pausedBy || S.name) : L.pausedLocal;
-    $('#pResume').hidden = why !== 'user' || S.spectator;
-    $('#pRestart').hidden = why !== 'user' || S.online;
+    mb71Hidden($('#pResume'), why !== 'user' || S.spectator);
+    mb71Hidden($('#pRestart'), why !== 'user' || S.online);
     $('#pRestart').textContent = isArmed('restart') ? L.confirm : L.restart;
     $('#pMenu').textContent = isArmed('menu') ? L.confirm : L.toMenu;
   }
 }
+let mb71LastRenderScene=null;
 function render() {
   const L = T[S.lang];
-  document.documentElement.lang = S.lang;
-  $$('[data-t]').forEach(n => { const v = L[n.dataset.t]; if (typeof v === 'string') n.textContent = v; });
-  $$('[data-ph]').forEach(n => n.placeholder = L[n.dataset.ph]);
-  $$('.langToggle,#langG').forEach(b => b.textContent = L.langBtn);
-  $$('.screen').forEach(el => el.hidden = el.id !== 'scr-' + S.screen);
-  $('#langG').hidden = S.screen === 'fight';
+  if(document.documentElement.lang!==S.lang)document.documentElement.lang = S.lang;
+  $$('[data-t]').forEach(n => { const v = L[n.dataset.t]; if (typeof v === 'string' && n.textContent!==v) n.textContent = v; });
+  $$('[data-ph]').forEach(n => {if(n.placeholder!==L[n.dataset.ph])n.placeholder=L[n.dataset.ph]});
+  $$('.langToggle,#langG').forEach(b => {if(b.textContent!==L.langBtn)b.textContent=L.langBtn});
+  $$('.screen').forEach(el => {const hidden=el.id !== 'scr-'+S.screen;if(el.hidden!==hidden)mb71Hidden(el, hidden);});
+  mb71Hidden($('#langG'), S.screen === 'fight');
   if (S.screen === 'join') {
     $('#joinMsg').textContent = L[S.joinMsg] || ''; $('#joinMsg').className = S.joinMsg === 'joinConnecting' ? 'info' : '';
     $('#joinBtn').disabled = S.joinMsg === 'joinConnecting';
@@ -136,8 +139,11 @@ function render() {
   }
   const pr = Progress.get(); $('#streakInfo').textContent = L.streakInfo(pr.streak, pr.best); $('#guestHint').textContent = Store.isLoggedIn() ? '' : L.guestHint; $('#muteBtn').textContent = Sfx.muted() ? L.soundOff : L.soundOn;
   if (S.screen === 'select') renderSelect();
-  renderFight();
+  if(S.screen==='fight'||mb71LastRenderScene==='fight'||mb71LastRenderScene===null)renderFight();
+  mb71LastRenderScene=S.screen;
   Sfx.sync(S.screen, S.paused, S.lang);
   // V6: optional visual refresh; no gameplay dependency.
   try { window.MoneyBattleHUD?.refresh(); } catch (_) {}
+  // V7.1: cosmetic observer only; no game state changes or waits.
+  try { window.MoneyBattleArcade?.sync(); } catch (_) {}
 }

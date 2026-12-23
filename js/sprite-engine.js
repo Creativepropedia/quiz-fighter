@@ -16,7 +16,7 @@ const Sprite = (() => {
   }
   // 平局使用独立的 Whiff 图层，完全不经过普通答错时的 miss 映射。
   const DRAW_MS = 1600;
-  const drawLoaded = new WeakMap(), drawPromises = new WeakMap();
+  const drawLoaded = new WeakMap(), drawPromises = new WeakMap(), preloadPromises = new WeakMap();
   const validDraw = a => a && typeof a.file === 'string' && a.file.length && Number.isInteger(a.frames) && a.frames >= 1 && Number(a.ratio) > 0;
   const isWhiffFile = f => /(?:^|\/)(whiff|miss|wrong|draw)\.(png|webp|gif|jpe?g)$/i.test(f || '');
   function declaredDraw(c) {
@@ -109,8 +109,22 @@ const Sprite = (() => {
     // 只预加载这个角色的动作图（开战倒数时调用）
     preload(c) {
       if (!c.sprite) return Promise.resolve();
-      const files = [...new Set(Object.values(c.sprite.actions).map(a => a.file))];
-      return Promise.all([...files.map(f => new Promise(r => { const i = new Image(); i.onload = i.onerror = r; i.src = url(c, f); })), prepareDraw(c)]);
+      if(preloadPromises.has(c))return preloadPromises.get(c);
+      const first=['intro','idle','punch','kick'].map(k=>c.sprite.actions[k]?.file).filter(Boolean);
+      const files = [...new Set([...first,...Object.values(c.sprite.actions).map(a => a.file)])];
+      // Fetch sequential batches of three: no 20-image stampede on final confirmation.
+      const pending=(async()=>{
+        let ok=true;
+        for(let n=0;n<files.length;n+=3){
+          const batch=await Promise.all(files.slice(n,n+3).map(f=>new Promise(r=>{
+            const i=new Image();i.decoding='async';i.onload=()=>r(true);i.onerror=()=>r(false);i.src=url(c,f);
+          })));
+          if(batch.includes(false))ok=false;
+        }
+        await prepareDraw(c);
+        if(!ok)preloadPromises.delete(c);
+      })();
+      preloadPromises.set(c,pending);return pending;
     },
   };
 })();

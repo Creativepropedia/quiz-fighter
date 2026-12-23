@@ -19,14 +19,22 @@ function act(b) {
     case 'lang': S.lang = S.lang === 'zh' ? 'en' : 'zh'; return render();
   }
 }
+// UI audio only; button actions, lock and keyboard/network behavior remain the same.
+function uiButtonSound(b){
+  if(b.dataset.act==='lock')return;
+  const a=b.dataset.act,t=b.dataset.team;
+  const cue=a==='pick'?'pick':a==='ready'?(pickOf(t)?.ready?'cancel':'ready'):['local','online','teacher','join'].includes(a)?'mode':'click';
+  if(Sfx.playUI)Sfx.playUI(cue,cue==='ready'?.85:cue==='click'?.60:.75);
+  else Sfx.play('click');
+}
 document.addEventListener('pointerdown', e => {
-  const b = e.target.closest('[data-act]');
+  const b = e.target.closest?.('[data-act]');
   if (!b || e.button > 0) return;
-  e.preventDefault(); if (!b.disabled) { if (b.dataset.act !== 'lock') Sfx.play('click'); act(b); }
+  e.preventDefault(); if (!b.disabled) { uiButtonSound(b); act(b); }
 });
-document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b && e.detail === 0 && !b.disabled) act(b); });
-document.addEventListener('contextmenu', e => { if (e.target.closest('[data-act]')) e.preventDefault(); });
-document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('#nameIn,#roomIn')) joinRoom(); });
+document.addEventListener('click', e => { const b = e.target.closest?.('[data-act]'); if (b && e.detail === 0 && !b.disabled) { uiButtonSound(b); act(b); } });
+document.addEventListener('contextmenu', e => { if (e.target.closest?.('[data-act]')) e.preventDefault(); });
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches?.('#nameIn,#roomIn')) joinRoom(); });
 addEventListener('pagehide', () => {
   if (wire) netSend({ t:'leave' });
 });

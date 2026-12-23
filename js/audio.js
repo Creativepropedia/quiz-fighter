@@ -30,6 +30,11 @@ const Sfx = (() => {
   const LEGACY = { punch:'hit', kick:'hit', whiff:'wrong' };
   const DUCK_MS = { intro:1200, special:1450, ko:1200, win:1500, defeat:1000 };
   const BGM_FILE = 'audio/bgm/battle.mp3';
+  const MENU_TRACKS=['01-neon-bazaar','02-market-rush','03-midnight-circuit'].map(n=>'audio/menu/'+n+'.mp3');
+  const UI_FILES=Object.freeze(Object.fromEntries(['click','mode','pick','ready','cancel','shutter','vs-boom','fight-impact'].map(n=>[n,'audio/ui/'+n+'.mp3'])));
+  const ANNOUNCER_FILES={ready:'audio/announcer/ready.mp3',fight:'audio/announcer/fight.mp3'};
+  let menuIndex=0,musicFamily='',musicEpoch=0;
+  const openingAudio={ui:{},announcer:{}};
   const clamp = n => Math.max(0,Math.min(1,Number(n)||0));
   const read = (key, fallback) => {
     try { const raw = localStorage.getItem(key); return raw === null || !Number.isFinite(Number(raw)) ? fallback : clamp(raw); }
@@ -103,7 +108,7 @@ const Sfx = (() => {
     }).catch(() => { failed.add(path); return null; }).finally(() => loading.delete(path));
     loading.set(path,pending); return pending;
   }
-  function playBuffer(buffer,level,bus=sfxBus,delay=0,voiceEvent=null,outcome=false,duration=null) {
+  function playBuffer(buffer,level,bus=sfxBus,delay=0,voiceEvent=null,outcome=false,duration=null,offset=0) {
     if (!ctx || !bus) return;
     const a = ctx.createBufferSource(), gain = ctx.createGain();
     a.buffer = buffer; gain.gain.value = level; a.connect(gain); gain.connect(bus);
@@ -111,7 +116,7 @@ const Sfx = (() => {
     if(voiceEvent)voiceActive.set(a,voiceEvent);
     if(outcome||voiceEvent==='win'||voiceEvent==='defeat')outcomeSources.add(a);
     a.onended = () => { active.delete(a); voiceActive.delete(a); outcomeSources.delete(a); try { a.disconnect(); gain.disconnect(); } catch(e) {} };
-    if(Number.isFinite(duration)&&duration>0)a.start(ctx.currentTime+Math.max(0,delay),0,Math.min(buffer.duration,duration));
+    if(Number.isFinite(duration)&&duration>0)a.start(ctx.currentTime+Math.max(0,delay),offset,Math.min(buffer.duration-offset,duration));
     else a.start(ctx.currentTime+Math.max(0,delay));
     return a;
   }
@@ -214,14 +219,19 @@ const Sfx = (() => {
     }
   }
 
-  function wantsMusic() { return interacted && !muted && bgmVolume>0 && !paused && !document.hidden && (scene==='select'||scene==='fight'); }
+  function wantsMusic() { return interacted && !muted && bgmVolume>0 && !paused && !document.hidden && ['menu','join','select','fight'].includes(scene); }
   function getMusic() {
-    if (music) return music;
+    const family=scene==='fight'?'battle':'menu';
+    if(music&&musicFamily===family)return music;
     try {
-      music = new Audio(url(BGM_FILE));music.loop=true;music.preload='auto'; music.volume=0;
-      music.addEventListener('error',()=>{musicBlocked=true;});
-      return music;
-    } catch(e) { return null; }
+      if(music){music.pause();clearInterval(fadeTimer);fadeTimer=null;}
+      musicEpoch++;musicPending=false;musicBlocked=false;musicTarget=null;musicFamily=family;
+      const m=new Audio(url(family==='battle'?BGM_FILE:MENU_TRACKS[menuIndex]));
+      music=m; m.loop=family==='battle';m.preload='auto';m.volume=0;
+      m.addEventListener('error',()=>{if(music===m)musicBlocked=true;});
+      m.addEventListener('ended',()=>{if(music!==m||musicFamily!=='menu')return;menuIndex=(menuIndex+1)%MENU_TRACKS.length;musicFamily='';syncMusic();});
+      return m;
+    }catch(e){return null;}
   }
   function updateMusicVolume(immediate=false) {
     if (!music) return;
@@ -251,19 +261,70 @@ const Sfx = (() => {
     const m=getMusic();if (!m) return;
     updateMusicVolume();
     if (!m.paused || musicPending || musicBlocked) return;
-    musicPending=true;
-    try {
-      Promise.resolve(m.play()).then(()=>{if(!wantsMusic())m.pause();},()=>{musicBlocked=true;}).finally(()=>musicPending=false);
-    } catch(e) {musicPending=false;musicBlocked=true;}
+    musicPending=true;const epoch=musicEpoch;
+    try{
+      Promise.resolve(m.play()).then(()=>{if(music!==m||!wantsMusic())m.pause();},()=>{if(epoch===musicEpoch)musicBlocked=true;})
+      .finally(()=>{if(epoch===musicEpoch)musicPending=false;});
+    }catch(e){if(epoch===musicEpoch){musicPending=false;musicBlocked=true;}}
   }
-  function gesture() {
-    interacted=true;musicBlocked=false;ensureContext();syncMusic();
+  function gesture(e) {
+    // iOS grants user activation on touchend/pointerup, not touch pointerdown.
+    if(e?.type==='pointerdown'&&e.pointerType==='touch')return;
+    interacted=true;musicBlocked=false;ensureContext();syncMusic();warmOpening();
   }
   document.addEventListener('pointerdown',gesture,true);
+  document.addEventListener('pointerup',gesture,true);
+  document.addEventListener('touchend',gesture,{capture:true,passive:true});
+  document.addEventListener('click',gesture,true);
   document.addEventListener('keydown',gesture,true);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)stopEffects();syncMusic();});
   window.addEventListener('pagehide',()=>{stopEffects();if(music)music.pause();});
 
+  let openingWarm=null,openingPrime=null;
+  // Fetch tiny files without constructing a suspended AudioContext before an actual gesture.
+  function primeOpening(){
+    if(!openingPrime)openingPrime=(async()=>{
+      for(const path of [...Object.values(UI_FILES),...Object.values(ANNOUNCER_FILES)]){
+        try{const r=await fetch(url(path),{cache:'force-cache'});if(r.ok)await r.arrayBuffer()}catch(_){}
+      }
+    })();
+    return openingPrime;
+  }
+  function warmOpening(){
+    if(!ensureContext())return Promise.resolve([]);
+    if(!openingWarm)openingWarm=(async()=>{
+      // Space out small UI decodes instead of piling them on top of VFX startup.
+      for(const path of [...Object.values(UI_FILES),...Object.values(ANNOUNCER_FILES)]){
+        await loadSample(url(path));await new Promise(r=>setTimeout(r,24));
+      }
+    })();
+    return openingWarm;
+  }
+  function playUI(name,level=1){
+    if(muted||sfxVolume===0||document.hidden||!UI_FILES[name]||!interacted)return false;
+    try{
+      if(!ensureContext()||ctx.state!=='running')return false;
+      const f=url(UI_FILES[name]),buffer=decoded.get(f);
+      if(!buffer){loadSample(f);if(name==='click'||name==='pick'||name==='mode'||name==='ready'||name==='cancel')synth('click',.7);return false;}
+      playBuffer(buffer,clamp(level),sfxBus);
+      openingAudio.ui[name]=(openingAudio.ui[name]||0)+1;
+      if(name==='vs-boom')duck(650);
+      return true;
+    }catch(_){return false;}
+  }
+  function playAnnouncer(name){
+    if(muted||voiceVolume===0||document.hidden||paused||!ANNOUNCER_FILES[name])return false;
+    try{
+      if(!ensureContext()||ctx.state!=='running')return false;
+      const f=url(ANNOUNCER_FILES[name]),buffer=decoded.get(f);
+      if(!buffer){loadSample(f);return false;}
+      // Preserve the original Clifford export. Skip only near-silent lead-in so READY fits its existing 600ms window.
+      const offset=name==='ready'?.17:.025,duration=name==='ready'?.70:.85;
+      playBuffer(buffer,.94,voiceBus,0,'announcer',false,duration,offset);
+      openingAudio.announcer[name]=(openingAudio.announcer[name]||0)+1;
+      duck(900);return true;
+    }catch(_){return false;}
+  }
   const wording = {
     zh:{settings:'音频设置',bgm:'背景音乐',sfx:'战斗音效',voice:'角色语音',mute:'全部静音',unmute:'取消静音',close:'完成',test:'试听音效',note:'调节音量不会暂停联机或答题。'},
     en:{settings:'Audio settings',bgm:'Background music',sfx:'Sound effects',voice:'Character voices',mute:'Mute all',unmute:'Unmute',close:'Done',test:'Test SFX',note:'Changing volume does not pause the match.'}
@@ -334,6 +395,8 @@ const Sfx = (() => {
       return seconds?Math.ceil((seconds+.30)*1000):0;
     },
     resetRound(){stopEffects();resetDuck();},
+    playUI,playAnnouncer,warmOpening,primeOpening,
+    openingAudit:()=>({musicFamily,menuTrack:MENU_TRACKS[menuIndex],musicPlaying:!!music&&!music.paused,ui:{...openingAudio.ui},announcer:{...openingAudio.announcer},filesReady:[...Object.values(UI_FILES),...Object.values(ANNOUNCER_FILES)].filter(f=>decoded.has(url(f))).length,totalFiles:Object.keys(UI_FILES).length+Object.keys(ANNOUNCER_FILES).length}),
     muted:()=>muted,
     volumes:()=>({bgm:bgmVolume,sfx:sfxVolume,voice:voiceVolume,muted}),
     setVolume(kind,value) {
@@ -396,6 +459,11 @@ const Sfx = (() => {
     play(name,c,options={}) {
       if(muted || document.hidden || (paused && (EVENTS.includes(name)||name==='defeat')))return;
       if(name==='defeat')return playVoice(name,c,options);
+      if(name==='go'){
+        // Original FIGHT event and timer are untouched. New audio uses the existing SFX and voice buses.
+        playAnnouncer('fight');try{if(!playUI('fight-impact',.72)&&sfxVolume>0)synth('go',.45)}catch(_){}
+        return;
+      }
       // The KO impact belongs to the attacking role; the KO voice is routed explicitly to the victim in fx.js.
       const voiceEnd=name!=='ko' && CORE_VOICE_EVENTS.includes(name)?playVoice(name,c):0;
       if(sfxVolume===0)return {voiceEnd,sfxEnd:0};
@@ -415,7 +483,7 @@ const Sfx = (() => {
       if(scene==='fight'&&changed){stopEffects();resetDuck();}
       scene=nextScene;paused=!!nextPaused;lang=nextLang||'zh';
       if(paused&&!wasPaused){stopEffects();resetDuck();}
-      if(changed && scene==='menu' && music){music.pause();try{music.currentTime=0;}catch(e){}}
+      if(changed)musicBlocked=false;
       mountControls();updateControls();syncMusic();
     }
   };
