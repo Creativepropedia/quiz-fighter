@@ -9,7 +9,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Noto+Sans+SC:wght@500;700;900&display=swap">
 <link rel="stylesheet" href="css/style.css">
 <link rel="stylesheet" href="css/sprite.css">
-<link rel="stylesheet" href="css/pixel-hud.css?v=6.0">
+<link rel="stylesheet" href="css/pixel-hud.css?v=6.0.3-opening">
 <link rel="stylesheet" href="css/mobile-arcade.css?v=6.0.1">
 <link rel="preload" href="css/fonts/fusion-pixel-12px-sc.woff2?v=6.0.2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="css/portrait-arcade.css?v=6.0.2">
@@ -53,7 +53,6 @@
     <div class="selmain" id="selmain">
       <div class="selmid" id="selmid"><div class="vs">VS</div><div data-t="howto"></div></div>
     </div>
-    <div id="cd" hidden></div>
   </section>
 
   <section class="screen" id="scr-fight" hidden>
@@ -93,6 +92,7 @@
     </svg>
       <div class="fighter L" id="f-L" data-pose="guard"><div class="bubble"></div></div>
       <div class="fighter R" id="f-R" data-pose="guard"><div class="bubble"></div></div>
+      <div id="cd" hidden aria-live="polite" aria-atomic="true"></div>
       <div class="winBanner" id="ovResult" hidden>
         <h1 id="ovTitle"></h1><div id="ovSub"></div><p id="ovPerfect" data-t="perfect" hidden></p><p id="ovUnlock"></p>
       </div>
@@ -126,12 +126,12 @@
 <script src="js/progress.js"></script>
 <script src="js/audio.js"></script>
 <script src="js/sprite-engine.js"></script>
-<script src="js/pixel-hud.js?v=6.0.2"></script>
+<script src="js/pixel-hud.js?v=6.0.3-opening"></script>
 <script src="js/net.js?v=6.0"></script>
-<script src="js/game.js?v=6.0"></script>
+<script src="js/game.js?v=6.0.3-opening"></script>
 <script src="js/fx.js?v=6.0.1"></script>
 <script src="js/fighters.js"></script>
-<script src="js/render.js?v=6.0"></script>
+<script src="js/render.js?v=6.0.3-opening"></script>
 <script src="js/input.js"></script>
 <script src="js/main.js?v=6.0.2-fix1"></script>
 </body>
