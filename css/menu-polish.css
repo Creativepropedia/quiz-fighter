@@ -1,0 +1,102 @@
+/* Money Battle V6.1 — 进入画面美化 + 设置菜单 + 加到主屏幕教程。
+   只做外观；所有选择器限定在 #scr-menu / #mbm-*，不影响选角和战斗。 */
+#game{--mbm-gold:#ffc83d;--mbm-ink:#2a1a00;--mbm-line:#4b3d86;--mbm-panel:#17112f;--mbm-floor:clamp(70px,16vh,150px)}
+#game #scr-menu{
+  background:linear-gradient(#0a0e28 0%,#1b1748 48%,#4a2a5e 82%,#5a3068 100%)}
+
+/* ---------- 背景层（固定在屏幕上，卡片滚动时不跟着动） ---------- */
+#mbm-bg{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden}
+#mbm-bg>*{position:absolute}
+.mbm-stars{inset:0;background-image:radial-gradient(#fff 1.4px,transparent 1.6px),radial-gradient(#ffd98a 1.8px,transparent 2px);
+  background-size:89px 71px,197px 143px;background-position:12px 18px,70px 60px;opacity:.5;animation:mbm-twinkle 3.2s steps(2,end) infinite alternate}
+.mbm-moon{top:7%;right:12%;width:clamp(46px,8vh,84px);aspect-ratio:1;border-radius:50%;background:#fff3c4;box-shadow:inset -10px -6px 0 #f0d48a,0 0 40px 10px rgba(255,220,130,.25)}
+.mbm-sky,.mbm-far,.mbm-near{left:0;bottom:var(--mbm-floor);height:34vh;width:4800px;background-repeat:repeat-x;background-position:0 100%;background-size:1200px 100%;will-change:transform}
+.mbm-far{opacity:.55;animation:mbm-drift 160s linear infinite}
+.mbm-near{height:24vh;animation:mbm-drift 90s linear infinite}
+.mbm-floor{left:0;right:0;bottom:0;height:var(--mbm-floor);border-top:6px solid #4b3d86;
+  background:repeating-linear-gradient(90deg,#1b1536 0 56px,#251d4a 56px 112px);box-shadow:inset 0 14px 0 rgba(255,255,255,.04)}
+.mbm-floor::after{content:"";position:absolute;inset:0;background:linear-gradient(rgba(10,8,30,0),rgba(10,8,30,.65))}
+.mbm-spotL,.mbm-spotR{bottom:var(--mbm-floor);width:min(34vw,420px);height:70vh;opacity:.0;transition:opacity .6s}
+.mbm-spotL{left:0;background:radial-gradient(ellipse at 50% 100%,rgba(56,163,255,.38),transparent 62%)}
+.mbm-spotR{right:0;background:radial-gradient(ellipse at 50% 100%,rgba(255,84,104,.38),transparent 62%)}
+.mbm-on .mbm-spotL,.mbm-on .mbm-spotR{opacity:1}
+.mbm-coin{width:12px;height:12px;border-radius:50%;background:#ffc83d;box-shadow:inset -3px -3px 0 #d69614,0 0 0 2px #3a1400;opacity:0;animation:mbm-rise linear infinite}
+@keyframes mbm-twinkle{to{opacity:.28}}
+@keyframes mbm-drift{to{transform:translate3d(-1200px,0,0)}}
+@keyframes mbm-rise{0%{transform:translate3d(0,0,0);opacity:0}10%{opacity:.9}50%{transform:translate3d(14px,-45vh,0)}90%{opacity:.9}100%{transform:translate3d(-10px,-95vh,0);opacity:0}}
+
+/* ---------- 两侧角色（只有 idle 呼吸动作，每次进来随机） ---------- */
+.mbm-ch{bottom:calc(var(--mbm-floor) - 14px);height:calc(var(--mbm-h,0px));background-repeat:no-repeat;
+  opacity:0;transition:opacity .5s;filter:drop-shadow(0 8px 0 rgba(0,0,0,.35))}
+.mbm-on .mbm-ch{opacity:1}
+.mbm-ch.L{left:max(1vw,calc(50% - 260px - var(--mbm-w,0px) - 10px))}
+.mbm-ch.R{right:max(1vw,calc(50% - 260px - var(--mbm-w,0px) - 10px));transform:scaleX(-1)}
+.mbm-ch{width:var(--mbm-w,0px);background-size:calc(var(--mbm-n,1)*100%) 100%;animation:mbm-idle var(--mbm-dur,.85s) steps(var(--mbm-s,1),end) infinite alternate}
+@keyframes mbm-idle{from{background-position:0 0}to{background-position:100% 0}}
+/* 竖屏手机、窄屏：两侧没有空位，不放角色和聚光灯 */
+@media (orientation:portrait),(max-width:759px){.mbm-ch,.mbm-spotL,.mbm-spotR{display:none}}
+
+/* ---------- 卡片内容 ---------- */
+#game #scr-menu .menuCard{position:relative;z-index:2}
+#game #scr-menu .menuCard h1{font-size:clamp(44px,10vh,92px);color:#ffd24a;letter-spacing:.04em;
+  text-shadow:3px 0 #3a1400,-3px 0 #3a1400,0 3px #3a1400,0 -3px #3a1400,3px 3px #3a1400,-3px 3px #3a1400,3px -3px #3a1400,-3px -3px #3a1400,0 8px 0 #3a1400,0 0 28px rgba(255,200,61,.5);
+  animation:mbm-bob 2.4s steps(4,end) infinite alternate}
+@keyframes mbm-bob{to{transform:translateY(-4px)}}
+#game #scr-menu .menuCard .sub{color:#b3acd6;letter-spacing:.38em;margin-bottom:12px}
+#game #scr-menu .modeBtn{position:relative;justify-content:center;border-radius:0;border:4px solid var(--mbm-ink);
+  box-shadow:0 8px 0 #9a6a00,0 0 0 4px var(--mbm-ink);margin-bottom:6px;transition:transform .08s steps(2,end),box-shadow .08s steps(2,end),filter .12s}
+#game #scr-menu .modeBtn.online{border-color:#06203d;box-shadow:0 8px 0 #1667b8,0 0 0 4px #06203d}
+#game #scr-menu .modeBtn b{font-weight:900;line-height:1.1}
+#game #scr-menu .modeBtn::before{content:"▶";position:absolute;left:18px;top:50%;transform:translateY(-50%);font-size:.7em;opacity:0}
+#game #scr-menu .modeBtn:hover,#game #scr-menu .modeBtn:focus-visible{filter:brightness(1.08)}
+#game #scr-menu .modeBtn:hover::before,#game #scr-menu .modeBtn:focus-visible::before{opacity:.8;animation:mbm-blink .5s steps(2,end) infinite}
+#game #scr-menu .modeBtn:active{transform:translateY(6px);box-shadow:0 2px 0 #9a6a00,0 0 0 4px var(--mbm-ink)}
+#game #scr-menu .modeBtn.online:active{box-shadow:0 2px 0 #1667b8,0 0 0 4px #06203d}
+@keyframes mbm-blink{to{opacity:0}}
+#game #scr-menu .menuCard>.ghost{border-radius:0;border:3px solid var(--mbm-line);background:#2b2150;color:#f4f2ff;box-shadow:0 5px 0 #17112f;transition:transform .08s steps(2,end),box-shadow .08s steps(2,end)}
+#game #scr-menu .menuCard>.ghost:active{transform:translateY(4px);box-shadow:0 1px 0 #17112f}
+#game #scr-menu #streakInfo,#game #scr-menu #guestHint{background:rgba(10,8,30,.55);border:2px solid rgba(255,255,255,.12);padding:4px 10px;align-self:center}
+#game #scr-menu #streakInfo{color:#ffd98a}
+/* 声音按钮已移进设置菜单（脚本加载成功后才隐藏，失败时原按钮照常显示） */
+#game.mbm-ready #scr-menu #muteBtn,#game.mbm-ready #scr-menu #mbAudioMenu{display:none}
+
+/* ---------- 设置按钮 + 面板 ---------- */
+#mbm-gear{position:absolute;z-index:21;top:var(--mb-top-safe,max(10px,env(safe-area-inset-top,0px)));right:calc(max(var(--mb-side,14px),env(safe-area-inset-right,0px)) + 52px);
+  width:44px;height:44px;padding:0;border-radius:0;border:3px solid var(--mbm-line);background:var(--mbm-panel);font-size:20px;line-height:1;box-shadow:0 4px 0 #0a0720;color:#f4f2ff}
+#mbm-gear:active{transform:translateY(3px);box-shadow:0 1px 0 #0a0720}
+#game #langG{border-radius:0}
+#mbm-panel{position:absolute;z-index:22;top:calc(var(--mb-top-safe,10px) + 54px);right:max(var(--mb-side,14px),env(safe-area-inset-right,0px));width:min(300px,calc(100% - 28px));
+  background:var(--mbm-panel);border:4px solid var(--mbm-line);padding:12px 14px;box-shadow:0 8px 0 #0a0720}
+#mbm-panel h3{margin:0 0 6px;color:var(--mbm-gold);font-size:17px}
+.mbm-item{display:flex;width:100%;justify-content:space-between;align-items:center;gap:10px;min-height:44px;padding:0;border:0;border-bottom:2px dashed #3a2f66;background:none;color:#f4f2ff;font-size:16px;text-align:left}
+.mbm-item span:last-child{color:#b3acd6;text-align:right;font-size:14px}
+.mbm-item:last-child{border-bottom:0}
+.mbm-item[disabled]{opacity:.7;cursor:default}
+.mbm-item:not([disabled]):active{color:var(--mbm-gold)}
+
+/* ---------- 加到主屏幕教程 ---------- */
+#mbm-dim{position:absolute;inset:0;z-index:40;background:rgba(5,4,20,.72);display:grid;place-items:center;padding:14px;overflow:auto}
+#mbm-modal{width:min(520px,100%);max-height:100%;overflow:auto;background:var(--mbm-panel);border:5px solid var(--mbm-gold);padding:18px 20px;box-shadow:0 10px 0 #0a0720;position:relative}
+#mbm-modal .hd{display:flex;gap:14px;align-items:center}
+#mbm-modal img{flex:none;width:64px;height:64px;image-rendering:pixelated;border:3px solid var(--mbm-ink)}
+#mbm-modal h2{margin:0;color:var(--mbm-gold);font-size:24px}
+#mbm-modal .sub2{color:#b3acd6;font-size:14px;margin-top:2px}
+#mbm-tabs{display:flex;gap:8px;margin:14px 0 6px}
+#mbm-tabs button{flex:1;min-height:42px;padding:0 6px;border-radius:0;border:3px solid var(--mbm-line);background:transparent;font-weight:700;font-size:15px;color:#f4f2ff}
+#mbm-tabs button[aria-selected="true"]{background:var(--mbm-gold);border-color:var(--mbm-ink);color:var(--mbm-ink)}
+.mbm-step{display:flex;gap:12px;align-items:center;margin:10px 0;font-size:17px;line-height:1.35}
+.mbm-step i{flex:none;width:32px;height:32px;display:grid;place-items:center;background:#38a3ff;color:#06203d;border:3px solid #06203d;font-style:normal;font-weight:900}
+#mbm-note{margin:8px 0 0;padding:8px 10px;background:rgba(255,200,61,.1);border:2px solid rgba(255,200,61,.35);font-size:14px;color:#ffe5a1}
+#mbm-note:empty{display:none}
+#mbm-native{width:100%;min-height:46px;margin-top:10px;border-radius:0;border:3px solid #06203d;background:#38a3ff;color:#06203d;font-weight:900;font-size:18px}
+#mbm-ok{width:100%;min-height:54px;margin-top:12px;border-radius:0;border:4px solid var(--mbm-ink);background:var(--mbm-gold);color:var(--mbm-ink);font-weight:900;font-size:20px;box-shadow:0 6px 0 #9a6a00}
+#mbm-ok:active{transform:translateY(4px);box-shadow:0 2px 0 #9a6a00}
+
+@media (max-height:520px){
+  #mbm-modal{padding:12px 16px}#mbm-modal img{width:44px;height:44px}#mbm-modal h2{font-size:19px}
+  .mbm-step{margin:5px 0;font-size:14px}.mbm-step i{width:26px;height:26px}#mbm-ok{min-height:42px;font-size:17px;margin-top:8px}#mbm-tabs{margin:8px 0 2px}#mbm-tabs button{min-height:34px}
+  #game #scr-menu .modeBtn::before{display:none}
+}
+@media (prefers-reduced-motion:reduce){
+  #mbm-bg *,#game #scr-menu .menuCard h1,#game #scr-menu .modeBtn::before{animation:none!important}
+}
