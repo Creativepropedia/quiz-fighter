@@ -1,0 +1,91 @@
+/* Money Battle V6.0 / visual layer only; no character, sprite, quiz, or audio layout changes. */
+@font-face{
+ font-family:"MB Arcade Latin";src:url("fonts/mb-arcade-latin.woff?v=6.0") format("woff");font-style:normal;font-weight:400;font-display:swap;
+}
+@font-face{
+ font-family:"MB Arcade Han";src:url("fonts/mb-arcade-han.woff?v=6.0") format("woff");font-style:normal;font-weight:400;font-display:swap;
+}
+:root{--mbhud-loaded:1;--mbhud-font:"MB Arcade Latin","MB Arcade Han","Noto Sans SC","Microsoft YaHei",sans-serif}
+.mb-hud-ready #game .hud .hpname,
+.mb-hud-ready #game .hud .hpnum,
+.mb-hud-ready #game .hud .teamTimer,
+.mb-hud-ready #game #round,
+.mb-hud-ready #game .bubble,
+.mb-hud-ready #game .mbhud-count,
+.mb-hud-ready #game #ovTitle,
+.mb-hud-ready #game #ovSub,
+.mb-hud-ready #game .cmove{font-family:var(--mbhud-font);font-weight:400;font-synthesis:none}
+.mb-hud-ready #game .hud .hpname{letter-spacing:0;line-height:1.1;color:#b5eeff;text-shadow:1px 2px #14284d}
+.mb-hud-ready #game .hud .hpbox.R .hpname{color:#ffd1e9;text-shadow:1px 2px #6e1e46}
+.mb-hud-ready #game .hud .hpbox{position:relative}
+.mb-hud-ready #game .hud .hpnum{color:#f2f4fd;line-height:1.14;letter-spacing:0;text-shadow:1px 2px #19233c}
+.mb-hud-ready #game .hud .hpbox.R .hpnum{text-align:right}
+.mb-hud-ready #game .hud .hpbar{clip-path:none;border-radius:0;box-shadow:0 0 0 1px #52627d,0 2px 0 2px #0b1022,inset 0 0 0 1px #0f172b;background:#192137;isolation:isolate}
+.mb-hud-ready #game .hud .hpbar i{inset:2px}
+.mb-hud-ready #game .hud .hpbar .trail{background:#e69b43}
+.mb-hud-ready #game .hud .hpbar .fill{background:linear-gradient(to bottom,#dcffff 0 8%,#60dadb 8% 45%,#2b93bc 45% 83%,#216188 83%)}
+.mb-hud-ready #game .hud .hpbox.R .hpbar .fill{background:linear-gradient(to bottom,#ffe9ef 0 8%,#f3a0ba 8% 45%,#cf527f 45% 83%,#8c2d65 83%)}
+.mb-hud-ready #game .hud .hpbar::after{content:"";position:absolute;inset:2px;z-index:2;pointer-events:none;background:repeating-linear-gradient(to right,transparent 0 calc(10% - 1px),#192137 calc(10% - 1px) 10%)}
+.mb-hud-ready #game .hud .hpbox[data-hud-hp="warn"] .hpbar .fill{background:linear-gradient(to bottom,#fff0aa 0 8%,#ffd064 8% 45%,#d98232 45% 83%,#985023 83%)}
+.mb-hud-ready #game .hud .hpbox[data-hud-hp="danger"] .hpbar .fill{background:linear-gradient(to bottom,#ffd2ae 0 8%,#ff8b65 8% 45%,#ea4257 45% 83%,#a02343 83%)}
+.mb-hud-ready #game .hud .hpbox[data-hud-hp="danger"] .hpnum{color:#ff9d8a}
+.mb-hud-ready #game .hud .teamTimer{border-radius:0;border:2px solid #55718d;background:#101729;color:#d8f4ff;box-shadow:2px 2px 0 #070a16,inset 0 2px #344860,inset 0 -2px #223351;text-shadow:2px 2px #254c76;font-variant-numeric:tabular-nums}
+.mb-hud-ready #game .hud .teamTimer.low{color:#ffb38d;border-color:#b44750;text-shadow:2px 2px #7c2233;animation:mbhud-low .65s steps(2,end) infinite alternate}
+.mb-hud-ready #game .hud .teamTimer.paused{color:#c0cbdf;text-shadow:1px 1px #172137;font-family:var(--mbhud-font)}
+.mb-hud-ready #game .hud .mbhud-count{position:absolute;bottom:0;right:0;pointer-events:none;font-size:clamp(10px,1.45vh,15px);line-height:1.15;color:#a2ddff;text-shadow:1px 1px #152642;white-space:nowrap}
+.mb-hud-ready #game .hud .hpbox.R .mbhud-count{right:auto;left:0;color:#ffd1ed}
+.mb-hud-ready #game .hud .mbhud-count[data-tier="1"]{color:#a0f0c2}
+.mb-hud-ready #game .hud .mbhud-count[data-tier="2"],.mb-hud-ready #game .hud .mbhud-count[data-tier="4"]{color:#ffdd82}
+.mb-hud-ready #game .hud .mbhud-count[data-tier="3"]{color:#f9a2e8}
+.mb-hud-ready #game #round{color:#ffda8c;text-shadow:1px 2px #4c2c20;letter-spacing:0}
+.mb-hud-ready #game .bubble{border-radius:0;font-size:clamp(13px,2.1vh,21px);text-shadow:1px 1px #10172a}
+.mb-hud-ready #game .mbhud-bitmap,.mb-hud-ready #game .mbhud-streak-effect{display:block;image-rendering:pixelated;image-rendering:crisp-edges;pointer-events:none;user-select:none;max-width:none;margin:0;padding:0}
+.mb-hud-ready #game #cd.mbhud-image{font-size:0!important;color:transparent!important;-webkit-text-stroke:0!important;text-shadow:none!important;display:grid;place-items:center}
+.mb-hud-ready #game #cd.mbhud-image[hidden]{display:none!important}
+.mb-hud-ready #game #cd .mbhud-countdown-art{position:absolute;animation:mbhud-count-in .28s steps(7,end) both}
+.mb-hud-ready #game .fx.mbhud-image,.mb-hud-ready #game .fx.mbhud-image b{
+ font-size:0!important;color:transparent!important;text-shadow:none!important;-webkit-text-stroke:0!important;line-height:0!important;letter-spacing:0!important
+}
+.mb-hud-ready #game .fx.mbhud-image{width:max-content;max-width:none;pointer-events:none}
+.mb-hud-ready #game .fx.mbhud-image b{display:block;height:0}
+.mb-hud-ready #game .stage .fx.combo.mbhud-image{top:auto;bottom:4%;z-index:5;animation:mbhud-move .85s steps(16,end) both;transform-origin:left bottom}
+.mb-hud-ready #game .stage .fx.combo.mbhud-image.L{left:3%}
+.mb-hud-ready #game .stage .fx.combo.mbhud-image.R{right:3%;transform-origin:right bottom;animation-name:mbhud-move-right}
+.mb-hud-ready #game .stage .fx.num.mbhud-image{animation:mbhud-damage .9s steps(21,end) both}
+.mb-hud-ready #game .stage .fx.tag.mbhud-image{animation:mbhud-damage .95s steps(22,end) both}
+.mb-hud-ready #game .stage .fx.announce.mbhud-image{top:43%;left:50%;transform:translate(-50%,-50%);animation:mbhud-announce .9s steps(17,end) both}
+.mb-hud-ready #game .stage .fx.announce.ko.mbhud-image{animation-duration:1.7s}
+.mb-hud-ready #game .stage.mb-vfx-ko .announce.ko.mbhud-image::before{display:none!important}
+.mb-hud-ready #game .stage .mbhud-streak-effect{position:absolute;top:2%;z-index:6}
+.mb-hud-ready #game .stage .mbhud-streak-effect.L{left:1%}
+.mb-hud-ready #game .stage .mbhud-streak-effect.R{right:1%}
+.mb-hud-ready #game .winBanner.mbhud-result{gap:4px}
+.mb-hud-ready #game .winBanner.mbhud-result .mbhud-result-art{animation:mbhud-count-in .35s steps(8,end) both}
+.mb-hud-ready #game .winBanner.mbhud-result #ovTitle{
+ color:#fff2b4;font-size:clamp(15px,3.3vh,32px);line-height:1.1;text-shadow:2px 2px #482724;-webkit-text-stroke:0;max-width:95%;overflow-wrap:anywhere
+}
+.mb-hud-ready #game .winBanner.mbhud-result[data-w="draw"] #ovTitle{color:#dce8f3;text-shadow:2px 2px #293954}
+@keyframes mbhud-low{to{border-color:#ffae68;color:#fff1bf}}
+@keyframes mbhud-count-in{0%{transform:translateY(-20px) scale(.78);opacity:.3}55%{transform:translateY(3px) scale(1.08);opacity:1}100%{transform:none;opacity:1}}
+@keyframes mbhud-move{0%{transform:translateX(-25px);opacity:.1}16%{transform:translateX(0);opacity:1}83%{opacity:1}100%{opacity:0;transform:translateX(8px)}}
+@keyframes mbhud-move-right{0%{transform:translateX(25px);opacity:.1}16%{transform:translateX(0);opacity:1}83%{opacity:1}100%{opacity:0;transform:translateX(-8px)}}
+@keyframes mbhud-damage{0%{transform:translate(-50%,-45%) scale(1.16);opacity:1}20%{transform:translate(-50%,-68%) scale(1);opacity:1}75%{transform:translate(-50%,-120%);opacity:1}100%{transform:translate(-50%,-145%);opacity:0}}
+@keyframes mbhud-announce{0%{transform:translate(-50%,-64%) scale(.78);opacity:.3}16%{transform:translate(-50%,-49%) scale(1.08);opacity:1}27%,85%{transform:translate(-50%,-50%) scale(1);opacity:1}100%{transform:translate(-50%,-50%);opacity:0}}
+.mb-hud-paused #game .mbhud-image,.mb-hud-paused #game .mbhud-countdown-art,.mb-hud-paused #game .mbhud-result-art,.mb-hud-paused #game .teamTimer.low{animation-play-state:paused!important}
+@media(max-width:630px){
+ .mb-hud-ready #game .hud .hpnum{font-size:11px}
+ .mb-hud-ready #game .hud .mbhud-count{font-size:0!important;bottom:0}
+ .mb-hud-ready #game .hud .mbhud-count::after{content:attr(data-mini);font-size:9px}
+ .mb-hud-ready #game .hud .hpbox.L .mbhud-count{right:0;left:auto}
+ .mb-hud-ready #game .hud .hpbox.R .mbhud-count{left:0;right:auto}
+}
+@media(max-height:520px){
+ .mb-hud-ready #game .hud .mbhud-count{font-size:9px}
+ .mb-hud-ready #game .winBanner.mbhud-result{gap:2px}
+ .mb-hud-ready #game .winBanner.mbhud-result #ovTitle{font-size:clamp(11px,3.2vh,19px)}
+ .mb-hud-ready #game .bubble{font-size:12px}
+}
+@media(prefers-reduced-motion:reduce){
+ .mb-hud-ready #game .fx.mbhud-image,.mb-hud-ready #game .mbhud-countdown-art,.mb-hud-ready #game .mbhud-result-art,.mb-hud-ready #game .teamTimer.low{animation:none!important;opacity:1!important}
+ .mb-hud-ready #game .fx.num.mbhud-image,.mb-hud-ready #game .fx.tag.mbhud-image{transform:translate(-50%,-50%)}
+}
