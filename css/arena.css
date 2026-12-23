@@ -1,0 +1,38 @@
+/* Money Battle V7.0 — Battle-only Arena layers; no menu, HUD or actor geometry. */
+#scr-fight .stage[data-arena] { isolation:isolate; background:#151d2e!important; }
+#scr-fight .stage[data-arena] > .skyline { visibility:hidden; }
+:root #game #scr-fight .stage[data-arena]::after { content:none!important;display:none!important; }
+.mb-arena-base,.mb-arena-motes {
+ position:absolute; inset:0; width:100%; height:100%; display:block;
+ pointer-events:none; image-rendering:pixelated;
+}
+.mb-arena-base { z-index:0; transition:filter .16s ease; }
+.mb-arena-motes { z-index:1; }
+.stage[data-arena-finisher="1"] .mb-arena-base {filter:brightness(.52) saturate(.94)}
+.stage[data-arena-finisher="1"] .mb-arena-motes {opacity:.58}
+.mb-arena-label { position:absolute;left:50%;top:8px;transform:translateX(-50%);z-index:3;
+ display:flex;flex-direction:column;align-items:center;gap:2px;max-width:94%;pointer-events:none;
+ padding:5px 13px;background:#101724e8;border:1px solid var(--arena-label,#e8c674);
+ box-shadow:0 3px 0 #080d17;font:400 clamp(13px,1.8vw,22px)/1.1 var(--mbhud-font);
+ color:var(--arena-label,#e8c674);text-align:center;white-space:nowrap;opacity:0;
+}
+.mb-arena-label .zh{font-size:.8em;color:#f9f1da}
+.mb-arena-label.show {animation:arenaLabel 2.5s both}
+@keyframes arenaLabel {0%{opacity:0;transform:translate(-50%,-7px)} 10%,64%{opacity:1;transform:translate(-50%,0)} 100%{opacity:0;transform:translate(-50%,-4px)}}
+@media(max-width:820px) and (orientation:portrait) {
+ .mb-arena-label{top:5px;font-size:clamp(10px,3.4vw,14px);padding:4px 8px}
+}
+@media(max-height:520px) and (orientation:landscape) {
+ .mb-arena-label{top:4px;font-size:12px;padding:3px 8px}
+}
+@media(prefers-reduced-motion:reduce) {.mb-arena-label.show{animation:none;opacity:0}}
+.mb-arena-base{inset:0 0 auto;transform-origin:center bottom;animation:arenaParallax 9s ease-in-out infinite alternate}
+.mb-arena-floor{position:absolute;bottom:0;left:0;width:100%;display:block;z-index:0;image-rendering:pixelated;pointer-events:none;transition:filter .16s ease}
+.stage[data-arena-finisher="1"] .mb-arena-floor{filter:brightness(.65)}
+@keyframes arenaParallax {from{transform:translateX(-.45%) scale(1.018)}to{transform:translateX(.45%) scale(1.018)}}
+@media(prefers-reduced-motion:reduce){.mb-arena-base{animation:none}}
+
+/* Never cover the original arena on failure, before paint, or outside a match. */
+#scr-fight #stage:not([data-arena]) > :is(.mb-arena-base,.mb-arena-floor,.mb-arena-motes,.mb-arena-label){display:none!important}
+#scr-fight #stage[data-arena-paused="1"] .mb-arena-base{animation-play-state:paused}
+#scr-fight #stage[data-arena-paused="1"] .mb-arena-label{animation-play-state:paused}
