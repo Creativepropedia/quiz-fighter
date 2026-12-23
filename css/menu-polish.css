@@ -100,3 +100,11 @@
 @media (prefers-reduced-motion:reduce){
   #mbm-bg *,#game #scr-menu .menuCard h1,#game #scr-menu .modeBtn::before{animation:none!important}
 }
+
+/* ---------- 指向 ⚙ 的提示气泡 ---------- */
+#mbm-hint{position:absolute;z-index:23;top:calc(var(--mb-top-safe,10px) + 56px);right:max(var(--mb-side,14px),env(safe-area-inset-right,0px));
+  max-width:min(240px,calc(100% - 28px));padding:9px 12px;background:var(--mbm-gold);color:var(--mbm-ink);border:3px solid var(--mbm-ink);
+  font-weight:800;font-size:14px;line-height:1.3;box-shadow:0 4px 0 #9a6a00;pointer-events:none;animation:mbm-hint 1s steps(2,end) infinite alternate}
+#mbm-hint::before{content:"";position:absolute;top:-11px;right:62px;border:6px solid transparent;border-bottom:8px solid var(--mbm-ink);border-top:0}
+@keyframes mbm-hint{to{transform:translateY(5px)}}
+@media (prefers-reduced-motion:reduce){#mbm-hint{animation:none!important}}
