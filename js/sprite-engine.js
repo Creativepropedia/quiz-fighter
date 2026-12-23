@@ -4,6 +4,8 @@ const Sprite = (() => {
   const url = (c, f) => new URL(`characters/${c.id}/${f}`, document.baseURI).href;
   // 展示速度倍率：只修改出场、胜利和必杀 KO 的动作；普通战斗速度不变。
   const slow = { intro:2.2, win:2, special:2, launch:2, ko:2 };
+  // V7.2 only: cinematicKO opts in; all other poses keep the original timing.
+  const finisherSlow = Object.freeze({special:4, launch:4, ko:3.5});
   const aliases = { guard:['idle'], miss:['whiff','miss'], win:['win','victory'], intro:['intro'], special:['special'], launch:['launch'], ko:['ko'] };
   function actionName(c, pose) {
     const actions = c?.sprite?.actions || {}, configured = c?.sprite?.poses?.[pose];
@@ -69,18 +71,23 @@ const Sprite = (() => {
     return `<div class="act m-${mode}${name === 'idle' ? ' on' : ''}" data-a="${name}" data-p="${poses}" style="--r:${a.ratio};--mb-native-r:${nativeRatio};--N:${N};--cnt:${cnt};--dur:${a.dur * rate(c, name)}s;--from:${x0}%;--to:${x1}%;--src:url(${url(c, a.file)})"><i class="sprs"></i></div>`;
   }
   return {
-    duration(c, pose) {
+    duration(c, pose, finisher=false) {
       if (pose === 'draw') return drawAction(c) ? DRAW_MS : 0;
       const name = actionName(c, pose), a = c?.sprite?.actions?.[name];
-      return a ? Math.round((Number(a.dur) || 0) * rate(c, name) * 1000) : 0;
+      return a ? Math.round((Number(a.dur) || 0) * (finisher && finisherSlow[pose] || rate(c, name)) * 1000) : 0;
     },
     html: (c, flip) => `<div class="art sprw${flip ? ' flip' : ''}" style="--h:${c.sprite.scale * 100}%">${Object.entries(c.sprite.actions).map(([n, a]) => layer(c, n, a)).join('')}</div>`,
     portrait: c => `<img class="portrait" src="${url(c, 'portrait.png')}" alt="" draggable="false">`,
     // 显示某个姿势对应的动作；每次都重新开始播放
-    show(f, pose) {
+    show(f, pose, durationMs=0) {
       const w = f.querySelector('.sprw'); if (!w) return;
       const t = w.querySelector(`.act[data-p~="${pose}"]`) || w.querySelector('.act[data-a="idle"]');
-      w.querySelectorAll('.act.on').forEach(x => x.classList.remove('on'));
+      w.querySelectorAll('.act.on').forEach(x => {
+        x.classList.remove('on');
+        const strip=x.querySelector('.sprs');
+        if(strip?.style.animationDuration)strip.style.animationDuration='';
+      });
+      if(t && durationMs>0){const strip=t.querySelector('.sprs');if(strip)strip.style.animationDuration=durationMs+'ms';}
       void w.offsetWidth; if (t) t.classList.add('on');
     },
     // 平局结算：每个角色都使用独立图层，以统一 1.6 秒从头播放一次，停在最后帧。

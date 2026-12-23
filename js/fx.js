@@ -5,7 +5,7 @@
   try {
     if(typeof window==='undefined'||!document.head) return;
     const version='5.1';
-    const url=p=>new URL(p+'?v='+(p==='js/vfx-engine.js'?'5.1.2-mobile':version),document.baseURI).href;
+    const url=p=>new URL(p+'?v='+((p==='js/vfx-engine.js'||p==='js/vfx-fallback.js')?'5.1.2-mobile-finisher-7.2':version),document.baseURI).href;
     const load=(path,done)=>{
       const n=document.createElement('script');n.src=url(path);n.async=true;
       if(done){n.onload=done;n.onerror=done;}
@@ -16,14 +16,14 @@
     load('effects/presets.js',()=>load('js/vfx-fallback.js',()=>load('js/vfx-engine.js')));
   } catch (_) { /* old V3.3 effects stay available */ }
 })();
-function emitCombatVfx(kind, from, to, hit, duration) {
+function emitCombatVfx(kind, from, to, hit, duration, cinematic=false) {
   try {
     const engine=typeof window!=='undefined'&&window.MoneyBattleVFX;
     if(!engine?.emit)return false;
     const dir=from==='L'?1:-1;
     const anchor={...hit,x:hit.x-dir*hit.w*.18,ground:hit.y+hit.h*.62};
     return !!engine.emit(stage(),{kind,character:CHARS[S.chars[from]],dir,hit:anchor,
-      attacker:point(from,.38),duration,paused:()=>!!S.paused||S.screen!=='fight'});
+      attacker:point(from,.38),duration,cinematic,paused:()=>!!S.paused||S.screen!=='fight'});
   } catch (_) { return false; }
 }
 function emitTravelVfx(kind, from, start, dx, duration) {
@@ -40,7 +40,7 @@ function clearCombatVfx() {
   try { if(typeof window!=='undefined')window.MoneyBattleVFX?.clear(); } catch (_) {}
 }
 // ---------- 格斗动画 ----------
-function pose(t, p) { const f = fighter(t); f.dataset.pose = p; Sprite.show(f, p); }
+function pose(t, p, durationMs=0) { const f = fighter(t); f.dataset.pose = p; Sprite.show(f, p, durationMs); }
 function point(t, fy) { const s = stage().getBoundingClientRect(), r = fighter(t).getBoundingClientRect(); return { x:r.left - s.left + r.width / 2, y:r.top - s.top + r.height * fy, w:r.width, h:r.height }; }
 function shake(px) {
   // Respect reduced-motion preference; camera-only transformation, no pose/time changes.
@@ -56,6 +56,8 @@ function fx(cls, x, y, content, ms) {
 }
 function announce(content, cls) { fx('announce ' + (cls || ''), null, null, content, cls ? 1700 : 900); }
 function clearEffects() {
+  stage().classList.remove('mb72-hitstop');
+  if(finisherTrace.last && !['completed','cancelled'].includes(finisherTrace.last.phase))finisherTrace.last.phase='cancelled';
   clearCombatVfx();
   S.fxTimers.forEach(clearTimeout); S.fxTimers = [];
   S.visualUntil = 0; S.koUntil = 0; S.koWinner = null;
@@ -64,6 +66,13 @@ function clearEffects() {
   stage().getAnimations().forEach(a => a.cancel());
 }
 const DASH_MS = 170;
+// Cosmetic timeline only: no network messages, HP, answer clocks or result rules.
+const FINISHER = Object.freeze({hitStop:160, finalHold:350, retreat:300});
+const finisherTrace = {starts:0,completions:0,last:null};
+window.MoneyBattleFinisher = Object.freeze({
+  audit:()=>({version:'7.2.0',starts:finisherTrace.starts,completions:finisherTrace.completions,
+    ...finisherTrace.last,hitStopActive:stage().classList.contains('mb72-hitstop')})
+});
 function attackVisual(from, to, ko) {
   if (ko) return cinematicKO(from, to);
   S.visualUntil = Math.max(S.visualUntil || 0, Date.now() + DASH_MS + 650 + 150);
@@ -95,37 +104,52 @@ function attackVisual(from, to, ko) {
 function cinematicKO(from, to) {
   clearEffects();
   const a = CHARS[S.chars[from]], b = CHARS[S.chars[to]];
-  const specialMs = Sprite.duration(a, 'special') || 1300;
-  const launchMs = Sprite.duration(b, 'launch') || 1120;
-  const downMs = Sprite.duration(b, 'ko') || 800;
-  const retreatMs = 300;
+  const specialMs = Sprite.duration(a, 'special', true) || 2600;
+  const launchMs = Sprite.duration(b, 'launch', true) || 2240;
+  const downMs = Sprite.duration(b, 'ko', true) || 1400;
+  const {hitStop, finalHold, retreat:retreatMs} = FINISHER;
+  const totalMs=DASH_MS+hitStop+Math.max(specialMs+retreatMs,launchMs+downMs)+finalHold;
   const dir = from === 'L' ? 1 : -1, fa = fighter(from);
   const pa = point(from, .5), pb = point(to, .5);
   const dx = dir * Math.max(0, (pb.x - pa.x) * dir - pa.w * 1.05);
   S.koWinner = from;
-  S.koUntil = Date.now() + DASH_MS + Math.max(specialMs + retreatMs, launchMs + downMs);
+  const started=Date.now();
+  S.koUntil = started + totalMs;
+  finisherTrace.starts++;
+  const trace=finisherTrace.last={phase:'approach',from,to,attacker:a.id,victim:b.id,
+    started,totalMs,hitStopMs:hitStop,specialMs,launchMs,downMs,holdMs:finalHold};
   pose(from, 'dash');
   fa.animate([{ transform:'translateX(0)' }, { transform:`translateX(${dx}px)` }], { duration:DASH_MS, easing:'ease-in', fill:'forwards' });
   emitTravelVfx('charge', from, pa, dx, DASH_MS);
   later(DASH_MS, () => {
     const p = point(to, .38);
-    pose(from, 'special'); pose(to, 'launch');
+    // One intentional contact freeze; not a repeated frame-rate or global time-scale change.
+    trace.phase='impact-hold';trace.impactAt=Date.now();
+    stage().classList.add('mb72-hitstop');
+    pose(from, 'special', specialMs); pose(to, 'launch', launchMs);
     Sfx.play('special', a); Sfx.play('hit', b, { level:.38 });
-    const enhanced = emitCombatVfx('special', from, to, p, specialMs);
+    const enhanced = emitCombatVfx('special', from, to, p, specialMs+hitStop, true);
     if (!enhanced) fx('spark big', p.x - dir * p.w * .18, p.y, '', 520);
     fx('num', p.x + dir * p.w * .25, p.y - p.h * .08, '−' + CONFIG.DMG, 900);
     fx('combo ' + from, null, null, `<b>${a[S.lang].move}!</b>`, 850);
     shake(enhanced ? (secretVfxRole(a) ? 22 : 17) : 13);
   });
-  later(DASH_MS + launchMs, () => {
-    pose(to, 'ko'); announce('K.O.', 'ko'); Sfx.play('ko', a); Sfx.playVoice?.('ko', b);
-    if (emitCombatVfx('ko', from, to, point(to,.38), downMs)) shake(secretVfxRole(a) ? 16 : 11);
+  later(DASH_MS + hitStop, () => {
+    stage().classList.remove('mb72-hitstop');
+    trace.phase='slow-flight';trace.releaseAt=Date.now();
   });
-  later(DASH_MS + specialMs, () => {
+  later(DASH_MS + hitStop + launchMs, () => {
+    trace.phase='landing';trace.landingAt=Date.now();
+    pose(to, 'ko', downMs); announce('K.O.', 'ko'); Sfx.play('ko', a); Sfx.playVoice?.('ko', b);
+    if (emitCombatVfx('ko', from, to, point(to,.38), downMs, true)) shake(secretVfxRole(a) ? 16 : 11);
+  });
+  later(DASH_MS + hitStop + specialMs, () => {
     fa.getAnimations().forEach(x => x.cancel());
     fa.animate([{ transform:`translateX(${dx}px)` }, { transform:'translateX(0)' }], { duration:retreatMs, easing:'ease-out' });
     pose(from, 'guard');
   });
+  later(totalMs-finalHold,()=>{trace.phase='final-hold';trace.holdAt=Date.now();});
+  later(totalMs,()=>{trace.phase='completed';trace.completedAt=Date.now();finisherTrace.completions++;});
 }
 function missVisual(t, kind) {
   S.visualUntil = Math.max(S.visualUntil || 0, Date.now() + 700);

@@ -219,7 +219,7 @@
    if(!attach(stage))return useFallback(stage,o);
    const D=dims(),hit=o.hit,attack=o.attacker||hit;if(!D||!hit||![hit.x,hit.y,hit.h,attack.x,attack.y].every(Number.isFinite))return false;
    const dir=o.dir===-1?-1:1,travel=clamp(Number(o.duration)||170,100,450);
-   const life=kind==='dash'?(rm?travel:travel+480):kind==='charge'?(rm?travel:travel+150):kind==='special'?(rm?650:clamp(Number(o.duration)||1300,650,1850)):kind==='ko'?(rm?300:clamp(Number(o.duration)||800,400,1250)):kind==='reward'?940:kind==='kick'?(rm?220:565):(rm?200:450);
+   const life=kind==='dash'?(rm?travel:travel+480):kind==='charge'?(rm?travel:travel+150):kind==='special'?(rm?650:clamp(Number(o.duration)||1300,650,o.cinematic?3400:1850)):kind==='ko'?(rm?300:clamp(Number(o.duration)||800,400,o.cinematic?2000:1250)):kind==='reward'?940:kind==='kick'?(rm?220:565):(rm?200:450);
    const e={kind,role,primary,dir,rm,life,start:window.performance.now(),x:clamp(hit.x/D.w,-.08,1.08),y:clamp(hit.y/D.h,.04,.95),ax:clamp(attack.x/D.w,-.08,1.08),ay:clamp(attack.y/D.h,0,1),g:clamp((Number.isFinite(hit.ground)?hit.ground:hit.y+hit.h*.62)/D.h,.20,.99),paused:o.paused};
    if(kind==='special')events=events.filter(e=>e.dir!==dir||e.kind!=='charge');
    // No stack of boss backdrops on KO. Fade the old effect in its own natural timeline.

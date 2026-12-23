@@ -684,7 +684,7 @@
       const size=clamp(hit.h/D.h,.15,.86)*(opts.kind==='special'?.61*p.force:opts.kind==='ko'?.46:opts.kind==='kick'?.46:.40);
       const travel=clamp(Number(opts.duration)||170,100,450);
       const life=rm?(opts.kind==='ko'?320:opts.kind==='special'?500:opts.kind==='dash'||opts.kind==='charge'?travel:240)
-        :opts.kind==='dash'?travel+135:opts.kind==='charge'?travel+80:opts.kind==='special'?clamp(Number(opts.duration)||1300,650,1850):opts.kind==='ko'?clamp(Number(opts.duration)||800,400,1250):opts.kind==='kick'?565:450;
+        :opts.kind==='dash'?travel+135:opts.kind==='charge'?travel+80:opts.kind==='special'?clamp(Number(opts.duration)||1300,650,opts.cinematic?3400:1850):opts.kind==='ko'?clamp(Number(opts.duration)||800,400,opts.cinematic?2000:1250):opts.kind==='kick'?565:450;
       const rng=rand((++counter)*173+idOf(opts.character).length*101+(dir===1?1:2));
       const count=rm?0:opts.kind==='special'?32:opts.kind==='kick'?17:opts.kind==='punch'?13:0;
       const fxParticles=Array.from({length:count},()=>{

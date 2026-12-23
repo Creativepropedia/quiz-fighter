@@ -23,7 +23,9 @@ const Sfx = (() => {
     "rich-auntie":{"intro":{"seconds":1.881,"gain":0.897},"punch":{"seconds":0.732,"gain":0.405},"kick":{"seconds":0.796,"gain":0.534},"special":{"seconds":1.422,"gain":0.721},"hit":{"seconds":0.61,"gain":0.724},"ko":{"seconds":0.621,"gain":0.761},"win":{"seconds":1.517,"gain":0.73},"defeat":{"seconds":0.803,"gain":3.933}},
     "mr-million":{"intro":{"seconds":1.743,"gain":0.954},"punch":{"seconds":0.644,"gain":0.573},"kick":{"seconds":0.71,"gain":0.556},"special":{"seconds":1.755,"gain":1.162},"hit":{"seconds":0.592,"gain":1.066},"ko":{"seconds":0.625,"gain":1.88},"win":{"seconds":1.571,"gain":1.671},"defeat":{"seconds":1.312,"gain":2.51}}
   };
-  const VICTORY_FILE = 'audio/common/victory.mp3';
+  const VICTORY_FILE = 'audio/common/victory-v72.mp3';
+  const LEGACY_VICTORY_FILE = 'audio/common/victory.mp3';
+  let victoryPlays=0,lastVictory=null;
   const PACKS = new Set(['ah-chye','penny','boss-lim','budget-queen','scam-buster','startup-kid',
     'rich-auntie','boxing-kangaroo','greedy-bear','mr-worker','money-god','mr-million']);
   const PACK_ALIASES = { 'abacus-master':'budget-queen', 'budget-bear':'greedy-bear' };
@@ -62,7 +64,7 @@ const Sfx = (() => {
     const custom = c.sfx?.[name] || c.sfx?.[LEGACY[name]];
     const pack = packId(c), files = [];
     if (typeof custom === 'string' && custom) files.push(url(`characters/${c.id}/${custom}`));
-    if (name==='win') files.push(url(VICTORY_FILE)); // shared original victory sting, custom wins retain priority
+    if (name==='win') files.push(url(VICTORY_FILE),url(LEGACY_VICTORY_FILE)); // new fanfare, old shared sound as fallback; custom wins retain priority
     if (PACKS.has(pack) && EVENTS.includes(name)) files.push(url(`audio/sfx/${pack}/${name}.mp3`));
     return [...new Set(files)];
   }
@@ -144,7 +146,7 @@ const Sfx = (() => {
         if(delay>5)return; // guard only against pathological repeated calls, not normal dialogue
         introVoiceUntil=now+delay+duration+.075;
       }else if(name==='win'){
-        delay=.43; // let the shared victory sting make its opening impact
+        delay=.85; // let the new brass fanfare make its opening impact before the character voice
       }else if(name==='defeat'){
         delay=Math.max(0,Number(options.delay)||0);
       }
@@ -417,10 +419,14 @@ const Sfx = (() => {
     playOutcome(winner,loser) {
       cancelOutcome();
       if(!winner)return;
-      // Keep the current victory sting and winner voice. Defeat starts only after BOTH finish.
+      // Victory fanfare + original winner voice; defeat starts only after BOTH finish.
       const timing=api.play('win',winner)||{};
       const delay=Math.max(.75,timing.voiceEnd||0,timing.sfxEnd||0)+.25;
       return playVoice('defeat',loser,{delay});
+    },
+    async victoryAudit() {
+      const buffer=await loadSample(url(VICTORY_FILE));
+      return {version:'7.2.0',file:VICTORY_FILE,ready:!!buffer,seconds:buffer?.duration??0,plays:victoryPlays,last:lastVictory};
     },
     async auditDefeat(chars) {
       await loadDefeatManifest();
@@ -470,11 +476,12 @@ const Sfx = (() => {
       try {
         const level=clamp(options.level??1);
         if(!level || !ensureContext())return;
-        const files=paths(name,c), buffer=files.map(f=>decoded.get(f)).find(Boolean);
+        const files=paths(name,c), selected=files.find(f=>decoded.has(f)), buffer=decoded.get(selected);
         for(const f of files)if(!decoded.has(f) && !failed.has(f))loadSample(f);
         if(DUCK_MS[name])duck(Math.max(DUCK_MS[name],buffer?Math.min(8000,buffer.duration*1000+100):0));
         if(buffer)playBuffer(buffer,level,sfxBus,0,null,name==='win');else synth(name,level);
         const sfxEnd=buffer?.duration??Math.max(0,...(SOUNDS[name]||[]).map(v=>v[3]+v[5]));
+        if(name==='win'){victoryPlays++;lastVictory={character:c?.id,file:selected??'synth',sfxEnd,voiceEnd:voiceEnd||0,at:Date.now()};}
         return {voiceEnd,sfxEnd};
       } catch(e) {}  // 音效失败不得影响战斗
     },
