@@ -89,3 +89,8 @@
  .mb-hud-ready #game .fx.mbhud-image,.mb-hud-ready #game .mbhud-countdown-art,.mb-hud-ready #game .mbhud-result-art,.mb-hud-ready #game .teamTimer.low{animation:none!important;opacity:1!important}
  .mb-hud-ready #game .fx.num.mbhud-image,.mb-hud-ready #game .fx.tag.mbhud-image{transform:translate(-50%,-50%)}
 }
+
+/* V6.0.3: countdown is now inside the arena. Keep both fighters visible. */
+#game #stage > #cd{background:rgba(6,5,20,.12);pointer-events:none;font-size:clamp(28px,10vmin,100px);line-height:1}
+#game #stage > #cd[data-number="1"]{font-size:clamp(42px,16vmin,160px)}
+#game #stage > #cd[hidden]{display:none!important}
