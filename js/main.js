@@ -1,7 +1,21 @@
 // 启动：读取角色名册，生成面板，显示主选单
 (async function boot() {
-  try { await loadRoster(); await Store.init(); await Progress.init(); }
-  catch (e) { document.body.insertAdjacentHTML('beforeend', '<div class="bootErr">读取角色资料失败。请通过网址打开（例如 GitHub Pages），不能直接双击 index.html。</div>'); return; }
+  // Progress has two compatible implementations: the legacy version is
+  // initialized synchronously from localStorage; the newer version exposes init().
+  // Never overwrite/reset player progress just to initialize the menu.
+  let step = '角色资料';
+  try {
+    await loadRoster();
+    step = '玩家储存'; if (typeof Store.init === 'function') await Store.init();
+    step = '游戏进度'; if (typeof Progress.init === 'function') await Progress.init();
+  } catch (e) {
+    console.error('[Money Battle] startup failed at ' + step, e);
+    const msg = document.createElement('div');
+    msg.className = 'bootErr';
+    msg.textContent = '游戏初始化失败：' + step + '。请刷新页面；若仍失败，请检查 Console 的 startup failed 信息。';
+    document.body.appendChild(msg);
+    return;
+  }
   // 面板是同一个模板生成的，左右各一份
   for (const t of TEAMS) {
     $('#bottom').insertAdjacentHTML('beforeend', `<section class="pad" id="pad-${t}" hidden>
