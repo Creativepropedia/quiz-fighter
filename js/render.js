@@ -19,7 +19,7 @@ function hudName(t) { return (t === 'L' ? 'P1 ' : 'P2 ') + (S.online ? S.names[t
 function renderTeam(t) {
   const L = T[S.lang], team = S.teams[t], pad = $('#pad-' + t), bubble = fighter(t).querySelector('.bubble');
   pad.hidden = S.screen !== 'fight' || !viewer(t);
-  if (!viewer(t)) { bubble.className = 'bubble ' + (team.result || ''); bubble.textContent = team.result ? L[team.result] : S.phase === 'playing' ? L.thinking : ''; return; }
+  if (!viewer(t)) { bubble.className = 'bubble ' + (team.result || ''); bubble.textContent = team.result ? L[team.result] : S.phase === 'playing' && !S.intro ? L.thinking : ''; return; }
   if (S.intro) {
     bubble.className = 'bubble'; bubble.textContent = '';
     pad.classList.toggle('done', false);
@@ -79,11 +79,8 @@ function renderSelect() {
     });
     const rb = el.querySelector('.rdy');
     rb.hidden = S.spectator; rb.disabled = !ctl || !p || S.starting || (S.online && !opp);
-    rb.textContent = !ctl ? (p && p.ready ? L.oppReady : L.oppPicking) : S.online && !opp ? L.waitBtn : p.ready ? L.unready : L.ready;
+    rb.textContent = S.starting ? (S.lang === 'zh' ? '加载角色…' : 'Loading fighters…') : !ctl ? (p && p.ready ? L.oppReady : L.oppPicking) : S.online && !opp ? L.waitBtn : p.ready ? L.unready : L.ready;
   }
-  $('#cd').hidden = !S.starting;
-  const cdText = String(S.countdown > 0 ? S.countdown : 'READY');
-  if ($('#cd').textContent !== cdText) $('#cd').textContent = cdText;
 }
 function renderFight() {
   const L = T[S.lang], playing = S.phase === 'playing', over = S.phase === 'over';
@@ -92,6 +89,13 @@ function renderFight() {
   $('#pauseBtn').hidden = !playing || S.spectator;
   for (const t of TEAMS) $('.hpbox.' + t + ' .hpname').textContent = hudName(t);
   renderTimers(); renderHP(); TEAMS.forEach(renderTeam);
+  const cd = $('#cd');
+  cd.hidden = !(S.screen === 'fight' && S.intro && S.openingCountdownAt != null && S.countdown >= 0);
+  if (!cd.hidden) {
+    const text = S.countdown > 0 ? String(S.countdown) : 'READY!';
+    if (cd.textContent !== text) cd.textContent = text;
+    cd.dataset.number = S.countdown > 0 ? '1' : '0';
+  }
   const ended = over && S.resultReady, ovR = $('#ovResult');
   ovR.hidden = !ended; $('#bottom').classList.toggle('ended', ended); $('#endBar').hidden = !ended;
   $('#endBar [data-act="rematch"]').hidden = S.spectator;

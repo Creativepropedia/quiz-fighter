@@ -22,10 +22,15 @@ function beginCountdown(m) {
   if (m.qv !== QuestionEngine.VERSION || !installOrder(m.order)) { warnQuestionVersion(); return; }
   S.starting = true; S.chars = { L:m.c[0], R:m.c[1] };
   if (S.online) S.names = { L:m.n[0], R:m.n[1] };
-  S.countdown = CONFIG.COUNTDOWN; render(); Sfx.play('count');
-  Object.values(S.chars).forEach(i => { Sprite.preload(CHARS[i]); Sfx.preload(CHARS[i]); });   // 只预加载这一场用到的两个角色
-  const step = () => { S.countdown--; render(); if (S.countdown > 0) Sfx.play('count'); if (S.countdown < 0) { S.starting = false; startFight(); } else S.cdTimer = setTimeout(step, S.countdown === 0 ? 600 : 1000); };
-  S.cdTimer = setTimeout(step, 1000);
+  // Preserve the original fixed asset-preparation window on both peers.
+  // No numbers/READY/SFX on the character-select screen.
+  S.countdown = -1; render();
+  Object.values(S.chars).forEach(i => { Sprite.preload(CHARS[i]); Sfx.preload(CHARS[i]); });
+  S.cdTimer = setTimeout(() => {
+    S.cdTimer = null;
+    if (!S.starting || S.screen !== 'select') return;
+    S.starting = false; startFight();
+  }, CONFIG.COUNTDOWN * 1000 + 600);
 }
 
 // ---------- 战斗规则 ----------
@@ -37,7 +42,7 @@ function startFight({ skipIntro = false } = {}) {
   if (S.online) sendHello();
   S.hp = { L:CONFIG.HP, R:CONFIG.HP }; S.teams = { L:makeTeam(), R:makeTeam() };
   const now = Date.now(); TEAMS.forEach(t => { S.teams[t].deadline = now + CONFIG.TIME * 1000; });
-  Object.assign(S, { phase:'playing', winner:null, resultReady:false, paused:null, intro:!skipIntro, introStartedAt:now, introPending:[], resultRecorded:false });
+  Object.assign(S, { phase:'playing', winner:null, resultReady:false, paused:null, intro:!skipIntro, introStartedAt:now, introPending:[], openingCountdownAt:null, countdown:-1, resultRecorded:false });
   Object.values(S.chars).forEach(i => Sfx.preload(CHARS[i])); // 老师中途加入或重赛也预加载
   mountFighters();
   go('fight');
@@ -53,6 +58,21 @@ function startFight({ skipIntro = false } = {}) {
   updateIntro();
 }
 function updateIntro() {
+  // Keep the existing intro gate closed for BOTH intro and in-arena countdown.
+  // No quiz timer, answer processing, or spectator sync until FIGHT.
+  if (S.openingCountdownAt != null) {
+    const elapsed = Math.max(0, Date.now() - S.openingCountdownAt);
+    if (elapsed >= CONFIG.COUNTDOWN * 1000 + 600) {
+      S.openingCountdownAt = null; S.countdown = -1;
+      return finishOpening();
+    }
+    const next = Math.max(0, CONFIG.COUNTDOWN - Math.floor(elapsed / 1000));
+    if (next !== S.countdown) {
+      S.countdown = next; render();
+      if (next > 0) Sfx.play('count');
+    }
+    return;
+  }
   const elapsed = Date.now() - S.introStartedAt;
   let done = elapsed >= (S.introMinMs||0);
   for (const t of TEAMS) {
@@ -61,6 +81,11 @@ function updateIntro() {
     else if (fighter(t).dataset.pose === 'intro') pose(t, 'guard');
   }
   if (!done) return;
+  S.openingCountdownAt = Date.now();
+  S.countdown = CONFIG.COUNTDOWN;
+  render(); Sfx.play('count');
+}
+function finishOpening() {
   S.intro = false;
   TEAMS.forEach(t => { S.teams[t].deadline = Date.now() + CONFIG.TIME * 1000; S.teams[t].remaining = CONFIG.TIME; });
   announce('FIGHT!', ''); Sfx.play('go'); render();
@@ -212,7 +237,10 @@ function pauseGame(reason, by) {
 function resumeGame() {
   if (!S.paused) return;
   const d = Date.now() - S.pausedAt;
-  if (S.intro) S.introStartedAt += d;
+  if (S.intro) {
+    S.introStartedAt += d;
+    if (S.openingCountdownAt != null) S.openingCountdownAt += d;
+  }
   for (const t of TEAMS) { S.teams[t].deadline += d; S.teams[t].advanceAt += d; }
   S.paused = null; S.pausedAnims.forEach(a => { if (a.playState === 'paused') a.play(); }); S.pausedAnims = [];
   render();
@@ -222,7 +250,7 @@ function resumeGame() {
 function resetBoard() {
   stopClock(); clearTimeout(S.finishTimer); clearTimeout(S.cdTimer); clearEffects();
   Sfx.cancelOutcome?.(); S.outcomeAudioWinner=undefined;
-  Object.assign(S, { phase:'idle', starting:false, paused:null, winner:null, resultReady:false, intro:false, introPending:[] });
+  Object.assign(S, { phase:'idle', starting:false, paused:null, winner:null, resultReady:false, intro:false, introPending:[], openingCountdownAt:null, countdown:-1 });
 }
 function toMenu() {
   if (S.phase === 'playing' && S.paused !== 'left' && !S.spectator) Progress.breakStreak();   // 中途退出算断连胜
