@@ -63,10 +63,10 @@ const Sprite = (() => {
     drawPromises.set(c, pending); return pending;
   }
   function layer(c, name, a, posesOverride) {
-    const N = a.frames, cnt = a.count || N, from = a.from || 0, mode = a.mode || 'once';
+    const N = a.frames, nativeRatio = window.MoneyBattleMobile?.frameRatio(c, a) ?? a.ratio, cnt = a.count || N, from = a.from || 0, mode = a.mode || 'once';
     const poses = posesOverride ?? [...new Set([...Object.keys(c.sprite.poses || {}), ...Object.keys(aliases)])].filter(p => actionName(c, p) === name).join(' ');
     const x0 = -from / N * 100, x1 = -(from + cnt - (mode === 'loop' ? 0 : 1)) / N * 100;
-    return `<div class="act m-${mode}${name === 'idle' ? ' on' : ''}" data-a="${name}" data-p="${poses}" style="--r:${a.ratio};--N:${N};--cnt:${cnt};--dur:${a.dur * rate(c, name)}s;--from:${x0}%;--to:${x1}%;--src:url(${url(c, a.file)})"><i class="sprs"></i></div>`;
+    return `<div class="act m-${mode}${name === 'idle' ? ' on' : ''}" data-a="${name}" data-p="${poses}" style="--r:${a.ratio};--mb-native-r:${nativeRatio};--N:${N};--cnt:${cnt};--dur:${a.dur * rate(c, name)}s;--from:${x0}%;--to:${x1}%;--src:url(${url(c, a.file)})"><i class="sprs"></i></div>`;
   }
   return {
     duration(c, pose) {
