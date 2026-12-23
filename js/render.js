@@ -82,7 +82,8 @@ function renderSelect() {
     rb.textContent = !ctl ? (p && p.ready ? L.oppReady : L.oppPicking) : S.online && !opp ? L.waitBtn : p.ready ? L.unready : L.ready;
   }
   $('#cd').hidden = !S.starting;
-  $('#cd').textContent = S.countdown > 0 ? S.countdown : 'READY';
+  const cdText = String(S.countdown > 0 ? S.countdown : 'READY');
+  if ($('#cd').textContent !== cdText) $('#cd').textContent = cdText;
 }
 function renderFight() {
   const L = T[S.lang], playing = S.phase === 'playing', over = S.phase === 'over';
@@ -133,4 +134,6 @@ function render() {
   if (S.screen === 'select') renderSelect();
   renderFight();
   Sfx.sync(S.screen, S.paused, S.lang);
+  // V6: optional visual refresh; no gameplay dependency.
+  try { window.MoneyBattleHUD?.refresh(); } catch (_) {}
 }

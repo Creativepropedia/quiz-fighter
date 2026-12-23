@@ -1,16 +1,26 @@
-// Money Battle 5.1.1 — visual-only painted sprite + pre-rendered PixelFX compositor.
+// Money Battle 5.1.2-mobile — visual-only painted sprite + pre-rendered PixelFX compositor.
 // No changes to game clock, HP, questions, animation playback, audio or transport.
 (() => {
  'use strict';
  if(typeof window==='undefined'||typeof document==='undefined')return;
  const fallback=window.MoneyBattleVFX;
- if(fallback?.version==='5.1.1')return;
+ if(fallback?.version==='5.1.2-mobile')return;
  const M=window.MoneyBattleVFXAssets;if(!M||!M.assets||!M.roles)return;
- const VERSION='5.1.1', ASSET_VERSION='5.1', MAX_EVENTS=8, MAX_PIXELS=610000, MAX_CACHE=25000000, MAX_LOAD=3;
+ const VERSION='5.1.2-mobile', ASSET_VERSION='5.1', MAX_EVENTS=8, MAX_PIXELS=610000, MAX_CACHE=25000000, MAX_LOAD=3;
  const clamp=(n,a,b)=>Math.max(a,Math.min(b,n)), mix=(a,b,t)=>a+(b-a)*t, ease=t=>1-(1-clamp(t,0,1))**2;
  const aliases={'abacus-master':'budget-queen','budget-bear':'greedy-bear'};
  function idOf(c){let id=String(c?.id??c??'').trim().toLowerCase().replace(/[ ._]+/g,'-');return aliases[id]||id}
  const motion=()=>{try{return !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches}catch{return false}};
+ // Mobile-only safe composition. Fit a complete source frame, preserving
+ // aspect ratio, mirror orientation, original atlas/frame and contact timing.
+ const mobile=()=>{try{return !!window.matchMedia?.('(max-width: 820px), (max-height: 520px)').matches}catch{return false}};
+ function safeFrame(W,H,x,y,w,h,ox,oy,dir,angle){
+  const px=Math.min(12,W*.035),py=Math.min(8,H*.035),cs=Math.cos(angle),sn=Math.sin(angle);
+  const corners=[[-w*ox,-h*oy],[w*(1-ox),-h*oy],[-w*ox,h*(1-oy)],[w*(1-ox),h*(1-oy)]].map(([u,v])=>[dir*(u*cs-v*sn),u*sn+v*cs]);
+  const minX=Math.min(...corners.map(a=>a[0])),maxX=Math.max(...corners.map(a=>a[0])),minY=Math.min(...corners.map(a=>a[1])),maxY=Math.max(...corners.map(a=>a[1]));
+  const k=Math.min(1,(W-2*px)/Math.max(1,maxX-minX),(H-2*py)/Math.max(1,maxY-minY));
+  return {w:w*k,h:h*k,x:clamp(x,px-minX*k,W-px-maxX*k),y:clamp(y,py-minY*k,H-py-maxY*k)};
+ }
  const records=new Map(), queue=[],roleLoads=new Map();let loading=0,stamp=0,enabled=true,uiEnabled=true,normalEnabled=true;
  const common=Object.keys(M.assets).filter(k=>k.startsWith('common/'));
  const arts=Object.keys(M.assets).filter(k=>k.endsWith('/art')||/\/(punch-art|kick-art|normal-contact)$/.test(k)&&k.startsWith('characters/'));
@@ -93,6 +103,10 @@
   if(painted){i=progress<.14?0:progress<.30?1:progress<.57?2:progress<.82?3:4; if(i===4)alpha*=1-clamp((progress-.82)/.18,0,1)}
   else i=Math.min(a.n-1,Math.floor(progress*a.n));
   const sw=a.w,sh=a.h,ox=painted?sw/2:a.origin[0],oy=painted?sh/2:a.origin[1];
+  if(mobile()&&(c===bg||c===fg)){
+   const W=c===bg?back.width:front.width,H=c===bg?back.height:front.height;
+   ({x,y,w,h}=safeFrame(W,H,x,y,w,h,ox/sw,oy/sh,dir,angle));
+  }
   c.save();c.globalAlpha=clamp(alpha,0,1);c.translate(x,y);c.scale(dir,1);if(angle)c.rotate(angle);c.imageSmoothingEnabled=painted;
   c.drawImage(img,(i%a.cols)*sw,Math.floor(i/a.cols)*sh,sw,sh,-w*ox/sw,-h*oy/sh,w,h);
   c.restore();return true;

@@ -5,7 +5,7 @@
   try {
     if(typeof window==='undefined'||!document.head) return;
     const version='5.1';
-    const url=p=>new URL(p+'?v='+version,document.baseURI).href;
+    const url=p=>new URL(p+'?v='+(p==='js/vfx-engine.js'?'5.1.2-mobile':version),document.baseURI).href;
     const load=(path,done)=>{
       const n=document.createElement('script');n.src=url(path);n.async=true;
       if(done){n.onload=done;n.onerror=done;}
@@ -45,6 +45,8 @@ function point(t, fy) { const s = stage().getBoundingClientRect(), r = fighter(t
 function shake(px) {
   // Respect reduced-motion preference; camera-only transformation, no pose/time changes.
   try {if(typeof window!=='undefined'&&window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return;} catch(_){}
+  // Only the camera's amplitude is responsive; preserve its original duration and attack poses.
+  try {if(window.matchMedia?.('(max-width: 820px), (max-height: 520px)').matches){const r=stage().getBoundingClientRect();px=Math.min(px,Math.max(4,Math.min(8,r.width*.02,r.height*.04)));}} catch(_){}
   stage().animate([0, 1, 2, 3, 4, 5].map(i => ({ transform:i === 5 ? 'none' : `translate(${(i % 2 ? -1 : 1) * px}px,${(i % 3 - 1) * px * .6}px)` })), { duration:240, easing:'linear' }); }
 function fx(cls, x, y, content, ms) {
   const n = document.createElement('div'); n.className = 'fx ' + cls;

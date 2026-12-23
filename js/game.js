@@ -107,7 +107,10 @@ function resolve(t, result) {
   if (S.phase !== 'playing' || S.intro) return;
   const team = S.teams[t]; if (team.status !== 'active' || !getQuestion(t)) return;
   Object.assign(team, { status:'feedback', result, remaining:0, advanceAt:Date.now() + CONFIG.FEEDBACK_MS, answered:team.index + 1 }); team.token++;
-  if (S.online) netSend({ t:'res', s:t, qi:team.index, result, i:result === 'timeout' ? null : team.selected });
+  // V6: optional confirmed-answer streak metadata; combat, score and transport remain unchanged.
+  let hudStreak;
+  try { hudStreak = window.MoneyBattleHUD?.accept(t, result); } catch (_) {}
+  if (S.online) netSend({ t:'res', s:t, qi:team.index, result, i:result === 'timeout' ? null : team.selected, ...(Number.isInteger(hudStreak) ? { hudStreak } : {}) });
   applyResult(t, result);
 }
 // 本机答题和收到对手的答题共用：答对就攻击对方
@@ -126,6 +129,7 @@ function onRes(m) {
   const t = S.spectator ? m.s : other(S.me), team = S.teams[t]; if (!team || m.qi < team.answered) return;
   Object.assign(team, { answered:m.qi + 1, result:m.result, advanceAt:Date.now() + CONFIG.FEEDBACK_MS }); team.token++;
   if (S.spectator) Object.assign(team, { status:'feedback', selected:m.i ?? null, remaining:0 });
+  try { window.MoneyBattleHUD?.accept(t, m.result, m.hudStreak); } catch (_) {}
   applyResult(t, m.result); checkDone();
 }
 function advanceTeam(t) {
