@@ -10,6 +10,9 @@
  const KEY='mb.install.v1';
  const store={get(){try{return localStorage.getItem(KEY)}catch(e){return null}},set(){try{localStorage.setItem(KEY,'1')}catch(e){}}};
  let shownThisLoad=false,deferred=null;
+ const HK='mb.gearhint.v1';
+ const hintGet=()=>{try{return parseInt(localStorage.getItem(HK)||'0',10)||0}catch(e){return 0}};
+ const hintSet=v=>{try{localStorage.setItem(HK,String(v))}catch(e){}};
 
  const T={
   zh:{settings:'设置',lang:'语言',langV:'中文 / EN',sound:'全部声音',audio:'音频设置',install:'📲 加到主屏幕',account:'账号',accountV:'登录 Google（即将推出）',
@@ -17,13 +20,13 @@
    s_ios:['用 Safari 打开这个网页，点「分享」按钮（方框加向上箭头）','往下滑，点「加入主屏幕」','点右上角「添加」，桌面就有图标了'],
    s_android:['用 Chrome 打开，点右上角「⋮」菜单','点「安装应用」或「添加到主屏幕」','确认「安装」，桌面就有图标了'],
    s_pc:['用 Chrome 或 Edge 打开','点地址栏右边的「安装」图标（或菜单里的「安装理财对战」）','点「安装」，之后可以从桌面直接打开'],
-   inapp:'你现在用的是 App 内置浏览器，无法安装。请点右上角，选「用浏览器打开」，再按下面步骤操作。',on:'开',off:'关'},
+   hint:'点这里设置：可以加到主屏幕、调声音',inapp:'你现在用的是 App 内置浏览器，无法安装。请点右上角，选「用浏览器打开」，再按下面步骤操作。',on:'开',off:'关'},
   en:{settings:'Settings',lang:'Language',langV:'中文 / EN',sound:'All sound',audio:'Audio settings',install:'📲 Add to Home Screen',account:'Account',accountV:'Google sign-in (coming soon)',
    title:'Add to Home Screen',sub:'Play full screen like an app, no browser bar',ios:'iPhone / iPad',android:'Android',pc:'Computer',ok:'Got it, let\'s play',native:'Install now',
    s_ios:['Open this page in Safari and tap the Share button (box with an up arrow)','Scroll down and tap "Add to Home Screen"','Tap "Add" at the top right. The icon is now on your home screen'],
    s_android:['Open in Chrome and tap the ⋮ menu at the top right','Tap "Install app" or "Add to Home screen"','Confirm "Install". The icon is now on your home screen'],
    s_pc:['Open in Chrome or Edge','Click the Install icon at the right end of the address bar (or menu → "Install Money Battle")','Click "Install". You can then open it from your desktop'],
-   inapp:'You are in an in-app browser, which cannot install games. Tap the top-right menu, choose "Open in browser", then follow the steps below.',on:'On',off:'Off'}
+   hint:'Tap here: add to Home Screen, sound & more',inapp:'You are in an in-app browser, which cannot install games. Tap the top-right menu, choose "Open in browser", then follow the steps below.',on:'On',off:'Off'}
  };
  const UA=navigator.userAgent||'';
  const isIOS=/iPad|iPhone|iPod/.test(UA)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
@@ -95,7 +98,17 @@
    ${standalone?'':`<button class="mbm-item" data-k="install"><span>${t.install}</span><span>▸</span></button>`}
    <button class="mbm-item" disabled><span>${t.account}</span><span>${t.accountV}</span></button>`;
  }
+ let hintEl=null,hintTimer=0;
+ function hideHint(done){if(hintEl){hintEl.remove();hintEl=null}clearTimeout(hintTimer);if(done)hintSet(99)}
+ function showHint(){
+  if(hintEl||standalone||hintGet()>=3||!panel.hidden||modal)return;
+  hintEl=doc.createElement('div');hintEl.id='mbm-hint';hintEl.textContent=T[lang()].hint;hintEl.setAttribute('role','status');
+  menu.appendChild(hintEl);
+  hintSet(hintGet()+1);
+  hintTimer=setTimeout(()=>hideHint(false),14000);
+ }
  function togglePanel(force){
+  hideHint(true);
   const open=force!==undefined?force:panel.hidden;
   if(open)fillPanel();
   panel.hidden=!open;gear.setAttribute('aria-expanded',String(open));
@@ -104,7 +117,7 @@
   gear=doc.createElement('button');gear.id='mbm-gear';gear.type='button';gear.textContent='⚙';gear.setAttribute('aria-haspopup','true');gear.setAttribute('aria-expanded','false');
   panel=doc.createElement('div');panel.id='mbm-panel';panel.hidden=true;panel.setAttribute('role','menu');
   menu.appendChild(gear);menu.appendChild(panel);
-  const upd=()=>{const t=T[lang()];gear.title=t.settings;gear.setAttribute('aria-label',t.settings);if(!panel.hidden)fillPanel()};upd();
+  const upd=()=>{const t=T[lang()];if(hintEl)hintEl.textContent=t.hint;gear.title=t.settings;gear.setAttribute('aria-label',t.settings);if(!panel.hidden)fillPanel()};upd();
   gear.addEventListener('click',e=>{e.stopPropagation();togglePanel()});
   panel.addEventListener('click',e=>{
    e.stopPropagation();const it=e.target.closest('.mbm-item');if(!it||it.disabled)return;
@@ -146,7 +159,7 @@
   const ok=modal.querySelector('#mbm-ok');if(ok)ok.focus();
  }
  function closeModal(){
-  const d=$('#mbm-dim');if(d)d.remove();modal=null;store.set();shownThisLoad=true;
+  const d=$('#mbm-dim');if(d)d.remove();modal=null;store.set();shownThisLoad=true;setTimeout(showHint,400);
  }
  window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferred=e;if(modal)fillModal()});
  window.addEventListener('appinstalled',()=>{deferred=null;store.set();if(modal)closeModal()});
@@ -163,6 +176,7 @@
   game.classList.add('mbm-ready');
   decorate(bg);
   setTimeout(maybeAutoShow,900);
+  setTimeout(showHint,1500);
  }
  if(doc.readyState==='loading')doc.addEventListener('DOMContentLoaded',init);else init();
 })();
