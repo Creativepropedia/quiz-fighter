@@ -23,17 +23,19 @@ async function wireOpen(room, onMsg) {
   }
 }
 const netSend = m => { if (wire) wire.send({ ...m, id:S.id }); };
-const sendHello = () => { const p = S.pick[S.me || 'L']; netSend({ t:'hello', qv:QuestionEngine.VERSION, mv:Match.VERSION, streak:Progress.get().streak, mid:S.match?.id||null, ra:S.match?.attempt||0, rr:!!(S.match&&S.match.last?.attempt===S.match.attempt), name:S.name, ts:S.joinedAt, c:p.c, ready:p.ready, f:S.phase !== 'idle', spec:S.spectator }); };
+const sendHello = () => { const p = S.pick[S.me || 'L']; netSend({ t:'hello', qv:QuestionEngine.VERSION, mv:Match.VERSION, streak:Progress.get().streak, mid:S.match?.id||null, ra:S.match?.attempt||0, rr:!!(S.match&&S.match.last?.attempt===S.match.attempt), ack:!S.spectator&&S.match&&S.me?S.teams[other(S.me)].answered:0, name:S.name, ts:S.joinedAt, c:p.c, ready:p.ready, f:S.phase !== 'idle', spec:S.spectator }); };
 
 function roster() {
   const now = Date.now(), list = S.spectator ? [] : [{ id:S.id, name:S.name, ts:S.joinedAt, me:true }];   // 老师不算玩家
   for (const [id, p] of Object.entries(S.peers)) if (!p.spec && now - p.seen < CONFIG.PEER_TTL) list.push({ id, ...p });
-  return list.sort((a, b) => a.ts - b.ts || (a.id < b.id ? -1 : 1));
+  const pins=SecurityGuard.pinned();
+  if(pins)return ['L','R'].map(t=>list.find(x=>x.id===pins[t])).filter(Boolean);
+  return list.sort((a,b)=>a.ts-b.ts||(a.id<b.id?-1:1));
 }
-function oppPeer() { const r = roster(), i = r.findIndex(x => x.me); return r[i === 0 ? 1 : 0]?.me ? undefined : r[i === 0 ? 1 : 0]; }
+function oppPeer() { const pins=SecurityGuard.pinned();if(pins&&S.me)return roster().find(x=>x.id===pins[other(S.me)]);const r = roster(), i = r.findIndex(x => x.me); return r[i === 0 ? 1 : 0]?.me ? undefined : r[i === 0 ? 1 : 0]; }
 // 在线时对手的选择来自对方发来的 hello
 function pickOf(t) {
-  if (S.spectator) { const p = roster()[t === 'L' ? 0 : 1]; return p ? { c:p.c ?? 0, ready:!!p.ready } : null; }
+  if (S.spectator) { const pins=SecurityGuard.pinned(),p=pins?roster().find(x=>x.id===pins[t]):roster()[t==='L'?0:1]; return p ? { c:p.c ?? 0, ready:!!p.ready } : null; }
   if (!S.online || t === S.me) return S.pick[t];
   const o = oppPeer(); return o ? { c:o.c ?? 0, ready:!!o.ready } : null;
 }
@@ -51,13 +53,15 @@ function updateRoles() {
 }
 
 async function joinRoom() {
+  if(S.online||S.joinMsg==='joinConnecting')return;
   const spec = S.spectator, room = $('#roomIn').value.trim().slice(0, 24);
   const name = $('#nameIn').value.trim().slice(0, 12) || (spec ? T[S.lang].teacher : '');
-  if (!name || !room) { S.joinMsg = spec ? 'specNeed' : 'joinNeed'; return render(); }
+  if (!SecurityGuard.playerName(name) || !room) { S.joinMsg = spec ? 'specNeed' : 'joinNeed'; return render(); }
   if (!spec) try { localStorage.setItem('mb-name', name); } catch (e) {}
   S.joinMsg = 'joinConnecting'; render();
   try { await wireOpen(room, onNet); } catch (e) { wire = null; S.joinMsg = 'joinFail'; return render(); }
-  Object.assign(S, { online:true, name, room, joinedAt:Date.now(), peers:{}, me:spec ? null : 'L', joinMsg:'' });
+  SecurityGuard.resetRoom();
+  Object.assign(S, { online:true, name, room, joinedAt:Date.now(), peers:Object.create(null), me:spec ? null : 'L', joinMsg:'' });
   S.pick = { L:{ c:0, ready:false }, R:{ c:1, ready:false } };
   S.names = { L:spec ? '' : name, R:'' };
   sendHello();
@@ -66,52 +70,91 @@ async function joinRoom() {
 }
 function leaveRoom() {
   if (wire) { netSend({ t:'leave' }); wire.close(); wire = null; }
-  clearInterval(S.helloTimer); S.helloTimer = null; S.peers = {}; S.online = false; S.me = null; S.spectator = false;
+  clearInterval(S.helloTimer); S.helloTimer = null; SecurityGuard.resetRoom();S.peers=Object.create(null); S.online = false; S.me = null; S.spectator = false;
 }
 function leaveWith(msgKey) { toMenu(); S.joinMsg = msgKey; go('join'); }
 
 function onNet(m) {
-  if (!m || m.id === S.id || !S.online) return;
-  if (m.t === 'hello') {
-    const isNew = !S.peers[m.id];
-    S.peers[m.id] = { name:m.name, ts:m.ts, c:m.c, ready:m.ready, f:m.f, spec:m.spec, qv:m.qv, mv:m.mv, streak:m.streak, mid:m.mid, ra:m.ra, seen:Date.now() };
-    if (isNew) sendHello();
-    // Idempotent recovery for a missed round transition/authoritative result.
-    if(!m.spec&&S.match&&m.mv===Match.VERSION&&m.mid===S.match.id){
+  if(!S.online)return;
+  if(!SecurityGuard.envelope(m))return SecurityGuard.drop('envelope');
+  if(m.id===S.id)return;
+  // Incoming client data must never be allowed to throw through a transport callback.
+  try{receiveNet(m)}catch(_){SecurityGuard.drop('handlerError')}
+}
+function receiveNet(m){
+  const G=SecurityGuard,pins=G.pinned(),known=S.peers[m.id];
+  if(m.t==='hello'){
+    if(!G.hello(m))return G.drop('helloShape');
+    if(!G.allowHello(m.id))return G.drop('helloRate');
+    if(known&&(known.spec!==m.spec||known.ts!==m.ts))return G.drop('roleChange');
+    if(pins&&!m.spec&&m.id!==pins.L&&m.id!==pins.R)return G.drop('thirdPlayer');
+    if(!known){
+      for(const [id,p] of Object.entries(S.peers))if(Date.now()-p.seen>CONFIG.PEER_TTL*3&&(!pins||id!==pins.L&&id!==pins.R))delete S.peers[id];
+      if(Object.keys(S.peers).length>=G.MAX_PEERS)return G.drop('peerLimit');
+    }
+    S.peers[m.id]={name:m.name,ts:m.ts,c:m.c,ready:m.ready,f:m.f,spec:m.spec,qv:m.qv,mv:m.mv,streak:m.streak,mid:m.mid,ra:m.ra,seen:Date.now()};
+    G.accepted();
+    if(!known)sendHello();
+    const opponent=!S.spectator&&oppPeer()?.id===m.id;
+    // Keep retransmission bounded by one round. Only the known opponent can request its missing answers.
+    if(opponent&&!m.spec&&S.match&&m.mv===Match.VERSION&&m.mid===S.match.id){
+      G.resend(m);
       if(S.me==='L'&&m.ra===S.match.attempt-1&&S.roundNextPacket?.ra===S.match.attempt)netSend(S.roundNextPacket);
       if(S.me==='L'&&m.ra===S.match.attempt&&!m.rr&&S.match.last?.attempt===S.match.attempt)netSend({t:'over',...Match.tag(),w:S.match.last.winner,reason:S.match.last.reason,match:Match.snapshot()});
       if(S.me==='R'&&S.roundIntermission&&m.ra===S.match.attempt)netSend({t:'roundReady',...Match.tag()});
     }
-    if (S.spectator && !m.spec) {                 // 老师：中途进来就向玩家要当前战况；一局结束后玩家回选角，老师跟着回去
-      if(m.f&&(!S.match||m.mid===S.match.id&&m.ra>S.match.attempt)&&!S.starting)netSend({t:'ask'});
-      else if (!m.f && S.phase === 'over') { resetBoard(); go('select'); }
+    if(S.spectator&&!m.spec){
+      if(m.f&&(!S.match||m.mid===S.match.id&&m.ra>S.match.attempt)&&!S.starting&&m.mv===Match.VERSION)netSend({t:'ask'});
+      else if(!m.f&&S.phase==='over'&&S.match?.done){resetBoard();go('select')}
     }
     updateRoles();
-    if (S.screen === 'select') { render(); maybeStart(); }
+    if(S.screen==='select'){render();maybeStart()}
     return;
   }
-  if (m.t === 'leave') {
-    const gone = S.peers[m.id], wasOpp = S.spectator ? !!gone && !gone.spec : oppPeer()?.id === m.id;
-    delete S.peers[m.id];
-    if (!wasOpp) return;
-    if (S.phase === 'playing') pauseGame('left');
-    else if(S.phase==='over'&&!S.match?.done){clearTimeout(S.roundTimer);S.roundIntermission=true;S.roundBanner={title:'OPPONENT LEFT',sub:'RETURN TO MAIN MENU',kind:'draw'};render();}
-    else if (S.screen === 'select') { S.starting = false; clearTimeout(S.cdTimer); updateRoles(); render(); }
+  // A new message cannot create a player, or change that player's role.
+  if(!known)return G.drop('unknownPeer');
+  if(m.t==='leave'){
+    const wasOpp=S.spectator?!known.spec&&(!pins||G.fromSide(m.id)!==null):oppPeer()?.id===m.id;
+    delete S.peers[m.id];G.accepted();if(!wasOpp)return;
+    if(S.phase==='playing')pauseGame('left');
+    else if(S.phase==='over'&&!S.match?.done){clearTimeout(S.roundTimer);S.roundIntermission=true;S.roundBanner={title:'OPPONENT LEFT',sub:'RETURN TO MAIN MENU',kind:'draw'};render()}
+    else if(S.screen==='select'){S.starting=false;clearTimeout(S.cdTimer);G.resetMatch();updateRoles();render()}
     return;
   }
-  if (m.t === 'ask') return S.spectator ? undefined : sendSync();
-  const from = S.spectator ? S.peers[m.id] : oppPeer();
-  if (!from || S.spectator && from.spec || !S.spectator && m.id !== from.id) return;
-  S.peers[m.id].seen = Date.now();
-  const host=S.spectator?roster()[0]?.id===m.id:S.me==='R';
-  if (m.t === 'go' && S.screen === 'select' && !S.starting && host) beginCountdown(m);
-  else if (m.t === 'res') onRes(m);
-  else if (m.t === 'pause') pauseGame('user', from.name);
-  else if (m.t === 'resume' && S.paused === 'user') resumeGame();
-  else if(m.t==='over'&&host)onOver(m);
-  else if(m.t==='roundStart'&&host)onRoundStart(m);
-  else if(m.t==='roundReady'&&S.me==='L'&&Match.matches(m))S.roundGuestReady=true;
-  else if (m.t === 'sync' && S.spectator) onSync(m, from);
+  if(m.t==='ask'){
+    if(!known.spec||S.spectator||known.mv!==Match.VERSION||!G.allowAsk(m.id))return G.drop('syncRequest');
+    G.accepted();return sendSync();
+  }
+  if(known.spec||known.mv!==Match.VERSION)return G.drop('peerRoleVersion');
+  const from=S.spectator?known:oppPeer();
+  if(!from||!S.spectator&&m.id!==from.id)return G.drop('opponent');
+  const fromSide=pins?G.fromSide(m.id):S.spectator?(roster()[0]?.id===m.id?'L':roster()[1]?.id===m.id?'R':null):other(S.me);
+  if(!fromSide)return G.drop('senderSide');
+  const host=fromSide==='L';
+  // Validate before updating liveness or any game state.
+  if(m.t==='go'){
+    if(!host||S.screen!=='select'||S.starting||!G.opening(m)||roster().length!==2)return G.drop('opening');
+    if(!S.spectator&&m.c[S.me==='L'?0:1]!==S.pick[S.me].c)return G.drop('ownCharacter');
+  }else if(m.t==='sync'){
+    if(!S.spectator||m.s!==fromSide||!G.sync(m))return G.drop('syncShape');
+  }else if(m.t==='roundStart'){
+    if(!host||!S.match||!G.matchTag(m)||m.mv!==Match.VERSION||m.mid!==S.match.id||m.ra!==S.match.attempt+1||
+       !Match.valid(m.match)||m.match.id!==m.mid||m.match.attempt!==m.ra||m.qv!==QuestionEngine.VERSION||!QuestionEngine.isDeck(m.order))return G.drop('roundShape');
+  }else{
+    if(!G.matchTag(m)||!Match.matches(m))return G.drop('matchTag');
+    if(m.t==='res'&&(m.s!==fromSide||!G.answer(m)))return G.drop('answerShape');
+    if(m.t==='over'&&(!host||!G.winner(m.w)||!G.reason(m.reason)||!Match.valid(m.match)||m.match.id!==m.mid||m.match.attempt!==m.ra||m.match.last?.winner!==m.w||m.match.last?.reason!==m.reason))return G.drop('overShape');
+    if(m.t==='roundReady'&&(S.spectator||S.me!=='L'||fromSide!=='R'))return G.drop('roundReadySide');
+  }
+  known.seen=Date.now();G.accepted();
+  if(m.t==='go')beginCountdown(m);
+  else if(m.t==='res')onRes(m);
+  else if(m.t==='pause')pauseGame('user',from.name);
+  else if(m.t==='resume'&&S.paused==='user')resumeGame();
+  else if(m.t==='over')onOver(m);
+  else if(m.t==='roundStart')onRoundStart(m);
+  else if(m.t==='roundReady')S.roundGuestReady=true;
+  else if(m.t==='sync')onSync(m,from);
 }
 
 // 玩家回答老师的「现在打到哪了」
@@ -122,16 +165,16 @@ function sendSync() {
   // V7.3: optional read-only statistics in the existing teacher snapshot.
   try { resultStats=window.MoneyBattleResults?.snapshot(S.me); } catch (_) {}
   netSend({ t:'sync', ...Match.tag(), match:Match.snapshot(), s:S.me, go:{ qv:QuestionEngine.VERSION, order:S.order, c:[S.chars.L, S.chars.R], n:[S.names.L, S.names.R] }, hp:S.hp, over:S.me==='L'&&S.match.last?.attempt===S.match.attempt?{w:S.match.last.winner,reason:S.match.last.reason}:null, paused:S.paused,
-    team:{ index:t.index, status:t.status, result:t.result, selected:t.status === 'feedback' ? t.selected : null, answered:t.answered, ms:Math.max(0, t.deadline - now), adv:Math.max(0, t.advanceAt - now), ...(Number.isInteger(hudStreak) ? { hudStreak } : {}), ...(resultStats ? { resultStats } : {}) } });
+    team:{ index:t.index, status:t.status, result:t.result, selected:t.status==='feedback'&&t.result!=='timeout'?t.selected:null, answered:t.answered, ms:Math.max(0, t.deadline - now), adv:Math.max(0, t.advanceAt - now), ...(Number.isInteger(hudStreak) ? { hudStreak } : {}), ...(resultStats ? { resultStats } : {}) } });
 }
 // 老师收到玩家的战况：第一份用来开局，之后每个玩家各补自己这一队的进度
 function onSync(m,from){
-  const t=m.s;if(!TEAMS.includes(t)||m.mv!==Match.VERSION||!Match.valid(m.match)||m.mid!==m.match.id||m.ra!==m.match.attempt)return;
+  const t=m.s;if(!SecurityGuard.sync(m))return SecurityGuard.drop('syncValidation');
   if(m.go?.qv!==QuestionEngine.VERSION||!QuestionEngine.isDeck(m.go.order))return warnQuestionVersion();
-  const host=roster()[0]?.id===m.id;
+  const pins=SecurityGuard.pinned(),host=pins?pins.L===m.id:roster()[0]?.id===m.id;
   const need=!S.match||S.match.id===m.mid&&m.ra>S.match.attempt;
   if(need){
-    if(!host||t!=='L')return;
+    if(!host||t!=='L'||!SecurityGuard.pin(roster()))return;
     if(!installOrder(m.go.order)||!Match.adopt(m.match))return;
     S.chars={L:m.go.c[0],R:m.go.c[1]};S.names={L:m.go.n[0],R:m.go.n[1]};
     Object.values(S.chars).forEach(i=>Sprite.preload(CHARS[i]));
@@ -147,6 +190,7 @@ function onSync(m,from){
   try{window.MoneyBattleResults?.importStats(t,x.resultStats,x.answered)}catch(_){}
   if(S.match.last?.attempt===S.match.attempt&&S.phase==='over')S.hp={...S.match.last.hp};
   else for(const k of TEAMS)S.hp[k]=Math.min(S.hp[k],m.hp[k]);
+  SecurityGuard.drain(t,applyRemoteAnswer);
   if(m.over&&host&&S.phase==='playing'){
     if(S.match.last?.attempt===S.match.attempt){S.phase='over';S.winner=m.over.w;S.hp={...S.match.last.hp};stopClock();scheduleResult(m.over.reason)}
     else onOver({...m,t:'over',w:m.over.w,reason:m.over.reason});

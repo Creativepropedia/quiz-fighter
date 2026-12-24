@@ -11,8 +11,8 @@ function act(b) {
     case 'online': S.joinMsg = ''; S.spectator = false; return go('join');
     case 'join': return joinRoom();
     case 'menu': if (S.screen === 'fight' && S.paused === 'user' && !armed('menu')) return; return toMenu();
-    case 'pause': pauseGame('user', S.name); if (S.online) netSend({ t:'pause' }); return;
-    case 'resume': resumeGame(); if (S.online) netSend({ t:'resume' }); return;
+    case 'pause': pauseGame('user', S.name); if (S.online&&S.match&&!S.spectator) netSend({ t:'pause',...Match.tag() }); return;
+    case 'resume': resumeGame(); if (S.online&&S.match&&!S.spectator) netSend({ t:'resume',...Match.tag() }); return;
     case 'restart': if (armed('restart')) restartLocal(); return;
     case 'rematch': return toSelect();
     case 'mute': Sfx.toggle(); return render();

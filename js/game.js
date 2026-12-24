@@ -1,6 +1,7 @@
 // ---------- 选角 ----------
-function pick(t, c) { const p = pickOf(t); if (!canControl(t) || !p || p.ready || S.starting || !Progress.isUnlocked(CHARS[c],t)) return; S.pick[t].c = c; if (S.online) sendHello(); render(); }
+function pick(t, c) { if(!SecurityGuard.side(t)||!SecurityGuard.character(c))return; const p = pickOf(t); if (!canControl(t) || !p || p.ready || S.starting || !Progress.isUnlocked(CHARS[c],t)) return; S.pick[t].c = c; if (S.online) sendHello(); render(); }
 function ready(t) {
+  if(!SecurityGuard.side(t)||S.spectator)return;
   const p = pickOf(t); if (!canControl(t) || !p || S.starting) return;
   if (S.online && !oppPeer()) return;
   if (S.online && (oppPeer().qv !== QuestionEngine.VERSION || oppPeer().mv !== Match.VERSION)) return warnQuestionVersion();
@@ -22,8 +23,9 @@ function maybeStart() {
   beginCountdown(m);
 }
 function beginCountdown(m) {
-  if (m.qv !== QuestionEngine.VERSION || m.mv!==Match.VERSION || !Match.valid(m.match) || !installOrder(m.order)) { warnQuestionVersion(); return; }
-  Match.adopt(m.match);
+  if(m.qv!==QuestionEngine.VERSION||m.mv!==Match.VERSION){warnQuestionVersion();return}
+  if(!SecurityGuard.opening(m)||S.online&&!SecurityGuard.pin(roster()))return SecurityGuard.drop('openingValidation');
+  if(!installOrder(m.order)||!Match.adopt(m.match))return;
   S.starting = true; S.chars = { L:m.c[0], R:m.c[1] };
   if (S.online) S.names = { L:m.n[0], R:m.n[1] };
   // Preserve the original fixed asset-preparation window on both peers.
@@ -39,7 +41,7 @@ function beginCountdown(m) {
 
 // ---------- 战斗规则 ----------
 function startFight({ skipIntro = false } = {}) {
-  Match.ensure();clearTimeout(S.roundTimer);S.roundTimer=null;
+  Match.ensure();SecurityGuard.resetRound();clearTimeout(S.roundTimer);S.roundTimer=null;
   S.roundIntermission=false;S.roundAwait=false;S.roundBanner=null;S.roundBannerAt=null;S.roundReadyAt=0;S.roundGuestReady=false;
   S.stats = { L:{ bad:0 }, R:{ bad:0 } };
   stopClock(); clearTimeout(S.finishTimer); clearEffects();
@@ -129,25 +131,28 @@ function tick() {
   renderTimers();
 }
 function choose(t, i) {
-  if (S.phase !== 'playing' || S.intro || S.paused || !mine(t)) return;
-  const team = S.teams[t]; if (team.status !== 'active' || i < 0 || i > 2) return;
+  if (!SecurityGuard.side(t)||S.spectator||S.phase !== 'playing' || S.intro || S.paused || !mine(t)) return;
+  const team = S.teams[t]; if (team.status !== 'active' || !SecurityGuard.int(i,0,2)) return;
   team.selected = i; renderTeam(t);
 }
 function lock(t) {
-  if (S.phase !== 'playing' || S.intro || S.paused || !mine(t)) return;
+  if (!SecurityGuard.side(t)||S.spectator||S.phase !== 'playing' || S.intro || S.paused || !mine(t)) return;
   const team = S.teams[t]; if (team.status !== 'active' || team.selected === null) return;
   const q = getQuestion(t); if (!q) return;
   Sfx.play('lock');
   resolve(t, team.selected === q.a ? 'correct' : 'wrong');
 }
 function resolve(t, result) {
-  if (S.phase !== 'playing' || S.intro) return;
+  if (!SecurityGuard.side(t)||!SecurityGuard.result(result)||S.spectator||!mine(t)||S.phase !== 'playing' || S.intro) return;
   const team = S.teams[t]; if (team.status !== 'active' || !getQuestion(t)) return;
   Object.assign(team, { status:'feedback', result, remaining:0, advanceAt:Date.now() + CONFIG.FEEDBACK_MS, answered:team.index + 1 }); team.token++;
   // V6: optional confirmed-answer streak metadata; combat, score and transport remain unchanged.
   let hudStreak;
   try { hudStreak = window.MoneyBattleHUD?.accept(t, result); } catch (_) {}
-  if (S.online) netSend({ t:'res', ...Match.tag(), s:t, qi:team.index, result, i:result === 'timeout' ? null : team.selected, ...(Number.isInteger(hudStreak) ? { hudStreak } : {}) });
+  if (S.online) {
+    const packet={t:'res',...Match.tag(),s:t,qi:team.index,result,i:result==='timeout'?null:team.selected,...(Number.isInteger(hudStreak)?{hudStreak}:{})};
+    SecurityGuard.rememberSent(packet);netSend(packet);
+  }
   applyResult(t, result);
 }
 // 本机答题和收到对手的答题共用：答对就攻击对方
@@ -163,14 +168,25 @@ function applyResult(t, result) {
   render();
 }
 function onRes(m) {
-  if(!Match.matches(m))return;
-  if (S.phase !== 'playing') return;
-  if (S.intro) { S.introPending.push(m); return; }
-  const t = S.spectator ? m.s : other(S.me), team = S.teams[t]; if (!team || m.qi < team.answered) return;
-  Object.assign(team, { answered:m.qi + 1, result:m.result, advanceAt:Date.now() + CONFIG.FEEDBACK_MS }); team.token++;
-  if (S.spectator) Object.assign(team, { status:'feedback', selected:m.i ?? null, remaining:0 });
-  try { window.MoneyBattleHUD?.accept(t, m.result, m.hudStreak); } catch (_) {}
-  applyResult(t, m.result); checkDone();
+  if(!Match.matches(m)||S.phase!=='playing'||!SecurityGuard.answer(m))return SecurityGuard.drop('answerValidation');
+  const t=S.spectator?m.s:other(S.me);
+  if(t!==m.s||!S.teams[t])return SecurityGuard.drop('answerSide');
+  const team=S.teams[t];
+  if(m.qi<team.answered)return SecurityGuard.drop('duplicateAnswer');
+  if(S.intro){SecurityGuard.queueIntro(m);return}
+  if(m.qi>team.answered){SecurityGuard.buffer(t,m);return}
+  applyRemoteAnswer(m);
+  SecurityGuard.drain(t,applyRemoteAnswer);
+}
+function applyRemoteAnswer(m){
+  const t=m.s,team=S.teams[t];if(!team||S.phase!=='playing'||m.qi!==team.answered)return;
+  // For spectators a new packet can arrive before the previous 1.45s feedback
+  // animation finishes. Keep the current question index synchronized.
+  if(S.spectator)team.index=m.qi;
+  Object.assign(team,{answered:m.qi+1,result:m.result,advanceAt:Date.now()+CONFIG.FEEDBACK_MS});team.token++;
+  if(S.spectator)Object.assign(team,{status:'feedback',selected:m.i??null,remaining:0});
+  try{window.MoneyBattleHUD?.accept(t,m.result,m.hudStreak)}catch(_){}
+  applyResult(t,m.result);checkDone();
 }
 function advanceTeam(t) {
   const team = S.teams[t]; if (team.status !== 'feedback') return;
@@ -274,15 +290,17 @@ function planNextRound(){
   S.roundTimer=setTimeout(next,2200);
 }
 function onRoundStart(m){
-  if(!S.match||m.mv!==Match.VERSION||m.mid!==S.match.id||m.ra!==S.match.attempt+1||m.qv!==QuestionEngine.VERSION||!Match.valid(m.match)||m.match.id!==m.mid||m.match.attempt!==m.ra||!QuestionEngine.isDeck(m.order))return;
+  if(!S.match||m.mv!==Match.VERSION||m.mid!==S.match.id||m.ra!==S.match.attempt+1||m.qv!==QuestionEngine.VERSION||!Match.valid(m.match)||m.match.id!==m.mid||m.match.attempt!==m.ra||!QuestionEngine.isDeck(m.order))return SecurityGuard.drop('roundTransition');
   if(!S.roundIntermission&&!S.spectator){S.pendingRoundStart=m;return}
+  if(!Match.validNext(m.match))return SecurityGuard.drop('roundDelta');
   if(!installOrder(m.order)||!Match.adopt(m.match))return;
   startFight();
 }
 function onOver(m){
-  if(!Match.matches(m)||!Match.valid(m.match)||m.match.id!==m.mid||m.match.attempt!==m.ra||m.match.last?.attempt!==m.ra||m.match.last.winner!==m.w)return;
-  if(S.intro){S.introPending.push(m);return}
+  if(!Match.matches(m)||!Match.valid(m.match)||m.match.id!==m.mid||m.match.attempt!==m.ra||m.match.last?.attempt!==m.ra||m.match.last.winner!==m.w||m.match.last.reason!==m.reason)return SecurityGuard.drop('resultValidation');
   if(S.match.last?.attempt===S.match.attempt)return;
+  if(!Match.validOver(m.match))return SecurityGuard.drop('resultTransition');
+  if(S.intro){SecurityGuard.queueIntro(m);return}
   if(!Match.adopt(m.match))return;
   S.phase='over';S.paused=null;S.roundAwait=false;stopClock();S.winner=m.w;S.hp={...m.match.last.hp};
   renderHP();scheduleResult(m.reason);render();
@@ -311,7 +329,7 @@ function resumeGame() {
 // ---------- 离开 / 重来 ----------
 function resetBoard() {
   stopClock(); clearTimeout(S.finishTimer); clearTimeout(S.cdTimer); clearEffects();
-  Sfx.cancelOutcome?.(); S.outcomeAudioWinner=undefined;Match.reset();S.pendingRoundStart=null;S.matchAudioId=null;
+  Sfx.cancelOutcome?.(); S.outcomeAudioWinner=undefined;SecurityGuard.resetMatch();Match.reset();S.pendingRoundStart=null;S.matchAudioId=null;
   Object.assign(S, { phase:'idle', starting:false, paused:null, winner:null, resultReady:false, intro:false, introPending:[], openingCountdownAt:null, countdown:-1 });
 }
 function toMenu() {

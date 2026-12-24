@@ -8,10 +8,11 @@ const QuestionEngine = (() => {
   const random=Math.random;
   const shuffled=(arr,rng)=>{let a=arr.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(rng()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};
   const hash=s=>{let h=2166136261;for(let i=0;i<s.length;i++)h=Math.imul(h^s.charCodeAt(i),16777619);return (h>>>0).toString(36);};
-  const validText=x=>x&&typeof x.q==='string'&&x.q.length>0&&Array.isArray(x.o)&&x.o.length===3&&x.o.every(s=>typeof s==='string'&&s.length>0)&&new Set(x.o).size===3&&typeof x.e==='string'&&x.e.length>0;
-  const validQuestion=q=>q&&typeof q.id==='string'&&q.id.length>0&&typeof q.family==='string'&&Object.hasOwn(CAT,q.c)&&[1,2,3].includes(q.d)&&Number.isInteger(q.a)&&q.a>=0&&q.a<3&&validText(q.zh)&&validText(q.en);
+  const text=(x,max)=>typeof x==='string'&&x.length>0&&x.length<=max;
+  const validText=x=>x&&text(x.q,2048)&&Array.isArray(x.o)&&x.o.length===3&&[0,1,2].every(i=>text(x.o[i],1024))&&new Set(x.o).size===3&&text(x.e,4096);
+  const validQuestion=q=>q&&text(q.id,160)&&text(q.family,160)&&Object.hasOwn(CAT,q.c)&&[1,2,3].includes(q.d)&&Number.isInteger(q.a)&&q.a>=0&&q.a<3&&validText(q.zh)&&validText(q.en);
   function isDeck(deck,n=CONFIG.ROUNDS) {
-    return Array.isArray(deck)&&deck.length===n&&deck.every(validQuestion)&&new Set(deck.map(q=>q.id)).size===deck.length&&new Set(deck.map(q=>q.zh.q)).size===deck.length&&new Set(deck.map(q=>q.en.q)).size===deck.length;
+    return Array.isArray(deck)&&deck.length===n&&Array.from(deck).every(validQuestion)&&new Set(deck.map(q=>q.id)).size===deck.length&&new Set(deck.map(q=>q.zh.q)).size===deck.length&&new Set(deck.map(q=>q.en.q)).size===deck.length;
   }
   function remember(deck) {
     // Reserve the entire agreed deck, even when KO occurs early; avoids future repeats.
@@ -83,6 +84,6 @@ const QuestionEngine = (() => {
     return deck;
   }
   // Match identity includes order and answers, so a late spectator cannot merge another deck.
-  const sameDeck=(a,b)=>Array.isArray(a)&&Array.isArray(b)&&a.length===b.length&&a.every((q,i)=>q.id===b[i]?.id&&q.a===b[i]?.a&&q.zh.o.join('|')===b[i]?.zh.o.join('|'));
+  const sameDeck=(a,b)=>Array.isArray(a)&&Array.isArray(b)&&a.length===b.length&&a.every((q,i)=>{const r=b[i];return !!r&&['id','family','c','d','a'].every(k=>q[k]===r[k])&&['zh','en'].every(l=>q[l].q===r[l]?.q&&q[l].e===r[l]?.e&&q[l].o.every((v,j)=>v===r[l]?.o[j]))});
   return {VERSION,RULES,create,isDeck,remember,sameDeck,historySize:()=>history.length};
 })();
