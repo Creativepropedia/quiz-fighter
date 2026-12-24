@@ -108,9 +108,11 @@ function onNet(m) {
 function sendSync() {
   if (S.phase === 'idle' || !S.me || S.intro) return;
   const now = Date.now(), t = S.teams[S.me];
-  let hudStreak; try { hudStreak = window.MoneyBattleHUD?.snapshot(S.me); } catch (_) {}
+  let hudStreak,resultStats; try { hudStreak = window.MoneyBattleHUD?.snapshot(S.me); } catch (_) {}
+  // V7.3: optional read-only statistics in the existing teacher snapshot.
+  try { resultStats=window.MoneyBattleResults?.snapshot(S.me); } catch (_) {}
   netSend({ t:'sync', s:S.me, go:{ qv:QuestionEngine.VERSION, order:S.order, c:[S.chars.L, S.chars.R], n:[S.names.L, S.names.R] }, hp:S.hp, over:S.phase === 'over' ? { w:S.winner } : null, paused:S.paused,
-    team:{ index:t.index, status:t.status, result:t.result, selected:t.status === 'feedback' ? t.selected : null, answered:t.answered, ms:Math.max(0, t.deadline - now), adv:Math.max(0, t.advanceAt - now), ...(Number.isInteger(hudStreak) ? { hudStreak } : {}) } });
+    team:{ index:t.index, status:t.status, result:t.result, selected:t.status === 'feedback' ? t.selected : null, answered:t.answered, ms:Math.max(0, t.deadline - now), adv:Math.max(0, t.advanceAt - now), ...(Number.isInteger(hudStreak) ? { hudStreak } : {}), ...(resultStats ? { resultStats } : {}) } });
 }
 // 老师收到玩家的战况：第一份用来开局，之后每个玩家各补自己这一队的进度
 function onSync(m, from) {
@@ -126,6 +128,7 @@ function onSync(m, from) {
   Object.assign(S.teams[t], { index:x.index, status:x.status, result:x.result, selected:x.selected, answered:x.answered, deadline:now + x.ms, advanceAt:now + x.adv, remaining:Math.ceil(x.ms / 1000) });
   // V6: optional snapshot for spectators; never replay old hits or overwrite newer streaks.
   try { window.MoneyBattleHUD?.sync(t, x.answered, x.hudStreak); } catch (_) {}
+  try { window.MoneyBattleResults?.importStats(t,x.resultStats,x.answered); } catch (_) {}
   for (const k of TEAMS) S.hp[k] = Math.min(S.hp[k], m.hp[k]);
   if (m.over && S.phase === 'playing') finishGame('completed', m.over.w);
   else if (m.paused && !S.paused) pauseGame(m.paused, from.name);

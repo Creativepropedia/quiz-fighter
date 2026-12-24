@@ -140,6 +140,8 @@ function resolve(t, result) {
 }
 // 本机答题和收到对手的答题共用：答对就攻击对方
 function applyResult(t, result) {
+  // V7.3: presentation-only confirmed statistics; failure cannot affect the combat.
+  try { window.MoneyBattleResults?.accept(t,result); } catch (_) {}
   if (result !== 'correct') S.stats[t].bad++;
   if (result === 'correct') {
     const o = other(t); S.hp[o] = Math.max(0, S.hp[o] - CONFIG.DMG);
@@ -203,15 +205,22 @@ function recordProgress() {
   if (S.spectator) { S.perfectNow = false; S.unlockedNow = []; return; }   // 老师不计连胜
   const me = S.online ? S.me : 'L', answered = S.teams[me].answered;
   S.perfectNow = answered > 0 && S.stats[me].bad === 0;      // 满分 = 这一场没有答错、没有超时
-  S.unlockedNow = Progress.record(!S.winner ? 'draw' : S.winner === me ? 'win' : 'lose', S.perfectNow);
+  // Progress.record takes a boolean, not a non-empty result string. Loss/draw must break streak.
+  S.unlockedNow = Progress.record(S.winner === me, S.perfectNow);
 }
 function endPoses() {
   const w = S.winner, changed = S.outcomeAudioWinner !== w;
   if(changed){ Sfx.cancelOutcome?.(); S.outcomeAudioWinner=w; }
-  if (!w) return TEAMS.forEach(t => { const f = fighter(t); f.dataset.pose = 'draw'; Sprite.showDraw(f, CHARS[S.chars[t]]); Sfx.play('whiff', CHARS[S.chars[t]], { level:.65 }); });   // 平局：统一完整播放各自的 Whiff
+  if (!w) {
+    if(changed)Sfx.playOutcome?.(null,null,{kind:'draw'});
+    return TEAMS.forEach(t => { const f = fighter(t); f.dataset.pose = 'draw'; Sprite.showDraw(f, CHARS[S.chars[t]]); if(changed)Sfx.play('whiff', CHARS[S.chars[t]], { level:.65 }); });
+  }   // 平局：统一完整播放各自的 Whiff
   if (w) { const o = other(w);
     if(changed){
-      if(typeof Sfx.playOutcome==='function')Sfx.playOutcome(CHARS[S.chars[w]],CHARS[S.chars[o]]);
+      if(typeof Sfx.playOutcome==='function'){
+        let kind='win';try { kind=window.MoneyBattleResults?.kind(S)||kind; } catch (_) {}
+        Sfx.playOutcome(CHARS[S.chars[w]],CHARS[S.chars[o]],{kind});
+      }
       else Sfx.play('win', CHARS[S.chars[w]]);
     }
     pose(w, 'win'); if (S.hp[o] === 0) { if (fighter(o).dataset.pose !== 'ko') pose(o, 'ko'); } else pose(o, 'miss'); } }

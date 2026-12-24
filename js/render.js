@@ -146,4 +146,6 @@ function render() {
   try { window.MoneyBattleHUD?.refresh(); } catch (_) {}
   // V7.1: cosmetic observer only; no game state changes or waits.
   try { window.MoneyBattleArcade?.sync(); } catch (_) {}
+  // V7.3: optional end-of-match layer; original result UI remains the fallback.
+  try { window.MoneyBattleResults?.sync(); } catch (_) {}
 }

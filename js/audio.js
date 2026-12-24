@@ -26,6 +26,8 @@ const Sfx = (() => {
   const VICTORY_FILE = 'audio/common/victory-v72.mp3';
   const LEGACY_VICTORY_FILE = 'audio/common/victory.mp3';
   let victoryPlays=0,lastVictory=null;
+  const RESULT_FILES=Object.freeze({lose:'audio/common/defeat-v73.mp3',draw:'audio/common/draw-v73.mp3',perfect:'audio/common/perfect-v73.mp3'});
+  let lastResultCue=null;const resultPlays={win:0,lose:0,draw:0,perfect:0};
   const PACKS = new Set(['ah-chye','penny','boss-lim','budget-queen','scam-buster','startup-kid',
     'rich-auntie','boxing-kangaroo','greedy-bear','mr-worker','money-god','mr-million']);
   const PACK_ALIASES = { 'abacus-master':'budget-queen', 'budget-bear':'greedy-bear' };
@@ -413,16 +415,43 @@ const Sfx = (() => {
     },
     preload(c) {
       const core=[...new Set([...EVENTS.flatMap(name=>paths(name,c)),...CORE_VOICE_EVENTS.flatMap(name=>voicePaths(name,c))])].map(loadSample);
-      return Promise.all([...core,loadDefeatManifest().then(()=>Promise.all(voicePaths('defeat',c).map(loadSample)))]);
+      return Promise.all([...core,...Object.values(RESULT_FILES).map(f=>loadSample(url(f))),loadDefeatManifest().then(()=>Promise.all(voicePaths('defeat',c).map(loadSample)))]);
     },
     cancelOutcome,
-    playOutcome(winner,loser) {
+    playOutcome(winner,loser,options={}) {
       cancelOutcome();
-      if(!winner)return;
-      // Victory fanfare + original winner voice; defeat starts only after BOTH finish.
-      const timing=api.play('win',winner)||{};
-      const delay=Math.max(.75,timing.voiceEnd||0,timing.sfxEnd||0)+.25;
-      return playVoice('defeat',loser,{delay});
+      const kind=Object.prototype.hasOwnProperty.call(resultPlays,options.kind)?options.kind:winner?'win':'draw';
+      resultPlays[kind]++;
+      let sfxEnd=0,voiceEnd=0,played=false,file=kind==='win'?VICTORY_FILE:RESULT_FILES[kind];
+      if(kind==='win'&&winner){
+        // Approved V7.2 fanfare and winner voice, unchanged.
+        const timing=api.play('win',winner)||{};
+        sfxEnd=timing.sfxEnd||0;voiceEnd=timing.voiceEnd||0;
+        played=sfxEnd>0;
+      }else{
+        // Distinct perspective-specific stings. No wrong victory fanfare fallback.
+        if(!muted&&!document.hidden&&!paused&&sfxVolume>0&&ensureContext()){
+          const path=url(file),b=decoded.get(path);
+          if(b&&ctx.state==='running'){
+            const level=kind==='draw'?.82:kind==='lose'?.98:1;
+            playBuffer(b,level,sfxBus,0,null,true);sfxEnd=b.duration;played=true;
+            duck(Math.min(5000,b.duration*1000+150));
+          }else if(!failed.has(path))loadSample(path);
+        }
+        if(winner)voiceEnd=playVoice('win',winner)||0;
+      }
+      lastResultCue={kind,file,played,winner:winner?.id||null,loser:loser?.id||null,at:Date.now()};
+      if(winner&&loser){
+        // Retain approved winner voice + defeat quote, sequenced so they do not overlap.
+        const delay=Math.max(.75,voiceEnd,sfxEnd)+.25;
+        playVoice('defeat',loser,{delay});
+      }
+      return {kind,sfxEnd,voiceEnd};
+    },
+    async resultsAudit() {
+      const files={win:VICTORY_FILE,...RESULT_FILES};
+      const ready=Object.fromEntries(await Promise.all(Object.entries(files).map(async ([k,f])=>{const b=await loadSample(url(f));return [k,{file:f,ready:!!b,seconds:b?.duration||0}]})));
+      return {version:'7.3.0',files:ready,plays:{...resultPlays},last:lastResultCue};
     },
     async victoryAudit() {
       const buffer=await loadSample(url(VICTORY_FILE));
