@@ -27,7 +27,7 @@ const Sfx = (() => {
   const LEGACY_VICTORY_FILE = 'audio/common/victory.mp3';
   let victoryPlays=0,lastVictory=null;
   const RESULT_FILES=Object.freeze({lose:'audio/common/defeat-v73.mp3',draw:'audio/common/draw-v73.mp3',perfect:'audio/common/perfect-v73.mp3'});
-  let lastResultCue=null;const resultPlays={win:0,lose:0,draw:0,perfect:0};
+  let lastResultCue=null,outcomeEpoch=0,outcomeJob=null;const resultPlays={win:0,lose:0,draw:0,perfect:0};
   const PACKS = new Set(['ah-chye','penny','boss-lim','budget-queen','scam-buster','startup-kid',
     'rich-auntie','boxing-kangaroo','greedy-bear','mr-worker','money-god','mr-million']);
   const PACK_ALIASES = { 'abacus-master':'budget-queen', 'budget-bear':'greedy-bear' };
@@ -36,7 +36,7 @@ const Sfx = (() => {
   const BGM_FILE = 'audio/bgm/battle.mp3';
   const MENU_TRACKS=['01-neon-bazaar','02-market-rush','03-midnight-circuit'].map(n=>'audio/menu/'+n+'.mp3');
   const UI_FILES=Object.freeze(Object.fromEntries(['click','mode','pick','ready','cancel','shutter','vs-boom','fight-impact'].map(n=>[n,'audio/ui/'+n+'.mp3'])));
-  const ANNOUNCER_FILES=Object.fromEntries(['ready','fight','round-one','round-two','final-round','match-point','perfect','double-perfect','p1-wins','p2-wins','you-win','you-lose'].map(n=>[n,'audio/announcer/'+n+'.mp3']));
+  const ANNOUNCER_FILES=Object.fromEntries(['ready','fight','round-one','round-two','final-round','match-point','perfect','double-perfect','p1-wins','p2-wins','you-win','you-lose','draw'].map(n=>[n,'audio/announcer/'+n+'.mp3?v=7.4.1']));
   let menuIndex=0,musicFamily='',musicEpoch=0;
   const openingAudio={ui:{},announcer:{}};
   const clamp = n => Math.max(0,Math.min(1,Number(n)||0));
@@ -51,7 +51,7 @@ const Sfx = (() => {
   let duckUntil = 0, duckTimer = null, fadeTimer = null, musicTarget = null;
   let controls = null;
   const decoded = new Map(), loading = new Map(), failed = new Set(), active = new Set();
-  const voiceActive = new Map(), outcomeSources = new Set();
+  const voiceActive = new Map(), outcomeSources = new Set(), sourceGain=new WeakMap();
   let lastAttackVoice = -Infinity, lastHitVoice = -Infinity, introVoiceUntil = 0;
   const url = path => new URL(path,document.baseURI).href;
 
@@ -100,11 +100,13 @@ const Sfx = (() => {
       return ctx;
     } catch(e) { return null; }
   }
-  function loadSample(path) {
+  function loadSample(path,retry=false) {
+    retry=retry===true; // Array.map passes its index; only an explicit true triggers a reload.
     if (decoded.has(path)) return Promise.resolve(decoded.get(path));
     if (loading.has(path)) return loading.get(path);
+    if(retry)failed.delete(path);
     if (failed.has(path) || !ensureContext()) return Promise.resolve(null);
-    const pending = fetch(path).then(r => {
+    const pending = fetch(path,retry?{cache:'reload'}:{}).then(r => {
       if (!r.ok) throw Error('Audio ' + r.status);
       return r.arrayBuffer();
     }).then(bytes => ctx.decodeAudioData(bytes)).then(buffer => {
@@ -115,7 +117,7 @@ const Sfx = (() => {
   function playBuffer(buffer,level,bus=sfxBus,delay=0,voiceEvent=null,outcome=false,duration=null,offset=0) {
     if (!ctx || !bus) return;
     const a = ctx.createBufferSource(), gain = ctx.createGain();
-    a.buffer = buffer; gain.gain.value = level; a.connect(gain); gain.connect(bus);
+    a.buffer = buffer; gain.gain.value = level; a.connect(gain); gain.connect(bus);sourceGain.set(a,gain.gain);
     active.add(a);
     if(voiceEvent)voiceActive.set(a,voiceEvent);
     if(outcome||voiceEvent==='win'||voiceEvent==='defeat')outcomeSources.add(a);
@@ -199,6 +201,7 @@ const Sfx = (() => {
     }
   }
   function cancelOutcome() {
+    outcomeEpoch++;if(outcomeJob){clearTimeout(outcomeJob.timer);outcomeJob=null;}
     const hadOutcome=outcomeSources.size>0;
     for(const a of [...outcomeSources]){try{a.stop();}catch(e){}active.delete(a);voiceActive.delete(a);}
     outcomeSources.clear();
@@ -274,14 +277,14 @@ const Sfx = (() => {
   function gesture(e) {
     // iOS grants user activation on touchend/pointerup, not touch pointerdown.
     if(e?.type==='pointerdown'&&e.pointerType==='touch')return;
-    interacted=true;musicBlocked=false;ensureContext();syncMusic();warmOpening();
+    interacted=true;musicBlocked=false;ensureContext();syncMusic();warmOpening();retryOutcome();
   }
   document.addEventListener('pointerdown',gesture,true);
   document.addEventListener('pointerup',gesture,true);
   document.addEventListener('touchend',gesture,{capture:true,passive:true});
   document.addEventListener('click',gesture,true);
   document.addEventListener('keydown',gesture,true);
-  document.addEventListener('visibilitychange',()=>{if(document.hidden)stopEffects();syncMusic();});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)stopEffects();else retryOutcome();syncMusic();});
   window.addEventListener('pagehide',()=>{stopEffects();if(music)music.pause();});
 
   let openingWarm=null,openingPrime=null;
@@ -316,18 +319,66 @@ const Sfx = (() => {
       return true;
     }catch(_){return false;}
   }
-  function playAnnouncer(name,delay=0,outcome=false){
+  function playAnnouncer(name,delay=0,outcome=false,track=null){
     if(muted||voiceVolume===0||document.hidden||paused||!ANNOUNCER_FILES[name])return false;
     try{
       if(!ensureContext()||ctx.state!=='running')return false;
       const f=url(ANNOUNCER_FILES[name]),buffer=decoded.get(f);
       if(!buffer){loadSample(f);return false;}
       // Preserve the original Clifford export. Skip only near-silent lead-in so READY fits its existing 600ms window.
-      const offset=name==='ready'?.17:name==='fight'?.025:0,duration=name==='ready'?.70:name==='fight'?.85:buffer.duration;
-      playBuffer(buffer,.94,voiceBus,delay,'announcer',outcome,duration,offset);
+      const offset=name==='ready'?.17:name==='fight'?.025:name==='draw'?.085:0,duration=name==='ready'?.70:name==='fight'?.85:name==='draw'?Math.min(.89,buffer.duration-offset):buffer.duration;
+      const node=playBuffer(buffer,.94,voiceBus,delay,'announcer',outcome,duration,offset);
+      if(!node)return false;
+      if(track){const endTime=ctx.currentTime+delay+Math.min(buffer.duration-offset,duration);track.status='scheduled';track.duration=duration;
+        node.addEventListener('ended',()=>{if(track.status==='scheduled')track.status=ctx.currentTime>=endTime-.06?'completed':'interrupted'},{once:true});}
       openingAudio.announcer[name]=(openingAudio.announcer[name]||0)+1;
       duck(Math.max(900,(delay+duration)*1000+150));return true;
     }catch(_){return false;}
+  }
+  // V7.4.1: retry only requested outcome files, never replay a stale match.
+  // Keep the visual sequence independent of loading/decoding and make actual cue completion auditable.
+  const outcomeEnabled=()=>!muted&&!document.hidden&&!paused&&scene==='fight';
+  function retryOutcome(){
+    const job=outcomeJob;
+    if(!job||job.busy||job.started||job.epoch!==outcomeEpoch)return;
+    clearTimeout(job.timer);job.timer=null;
+    if(!outcomeEnabled()){job.audit.announcerStatus=muted?'muted':'waiting';return;}
+    job.busy=true;const c=ensureContext();
+    const run=async()=>{
+      const wantVoice=voiceVolume>0, wantSfx=sfxVolume>0;
+      const entries=wantVoice?job.cues:[];
+      const paths=[...entries.map(n=>url(ANNOUNCER_FILES[n]))];
+      if(wantSfx)paths.push(url(job.file));
+      // Initial attempts reuse preloaded data. Transient failures get a fresh network retry.
+      await Promise.all(paths.map(f=>decoded.has(f)?decoded.get(f):loadSample(f,job.attempts>0)));
+      if(c?.state==='suspended'&&interacted){try{await Promise.race([c.resume(),new Promise(r=>setTimeout(r,400))])}catch(_){}}
+      if(job!==outcomeJob||job.epoch!==outcomeEpoch)return;
+      job.busy=false;if(!outcomeEnabled()){job.audit.announcerStatus=muted?'muted':'waiting';return;}
+      if(!c||c.state!=='running'||(voiceVolume>0&&entries.some(n=>!decoded.has(url(ANNOUNCER_FILES[n]))))||(wantSfx&&!decoded.has(url(job.file)))){
+        job.attempts++;job.audit.attempts=job.attempts;job.audit.announcerStatus='retrying';
+        if(job.attempts<5){job.timer=setTimeout(retryOutcome,250*job.attempts);return;}
+        if(!c||c.state!=='running'){job.audit.announcerStatus='blocked';return;}
+        // One missing file must not silence another available cue or the existing result sting.
+      }
+      job.started=true;startOutcome(job);
+    };
+    run().catch(()=>{if(job===outcomeJob){job.busy=false;job.audit.announcerStatus='retrying';if(++job.attempts<5)job.timer=setTimeout(retryOutcome,300);else job.audit.announcerStatus='failed';}});
+  }
+  function startOutcome(job){
+    const {winner,loser,kind,file,cues,audit}=job;
+    let end=0,at=.12,stinger=null;
+    if(sfxVolume>0){const b=decoded.get(url(file));if(b){stinger=playBuffer(b,kind==='draw'?.82:.48,sfxBus,0,null,true);audit.played=!!stinger;end=b.duration;duck(Math.min(5000,end*1000+150));}}
+    if(voiceVolume>0){
+      for(const n of cues){const track={name:n,status:'missing'};audit.cues.push(track);if(playAnnouncer(n,at,true,track))at+=(decoded.get(url(ANNOUNCER_FILES[n]))?.duration||1.4)+.13;}
+    }
+    const scheduled=audit.cues.some(q=>q.status==='scheduled');
+    audit.announcerStatus=scheduled?'scheduled':voiceVolume===0?'voice-muted':cues.length?'missing':'not-required';
+    // The original triumphant sting still hits first; duck only while Clifford is speaking.
+    if(stinger&&scheduled){const g=sourceGain.get(stinger),now=ctx.currentTime,level=kind==='draw'?.82:.48;if(g){g.setValueAtTime(level,now);g.setTargetAtTime(level*.32,now+.07,.025);g.setTargetAtTime(level,now+at,.09);}}
+    if(winner&&loser){
+      const voiceEnd=playVoice('win',winner,{delay:Math.max(at+.12,1)})||at;
+      playVoice('defeat',loser,{delay:Math.max(end,voiceEnd,at)+.25});
+    }
   }
   const wording = {
     zh:{settings:'音频设置',bgm:'背景音乐',sfx:'战斗音效',voice:'角色语音',mute:'全部静音',unmute:'取消静音',close:'完成',test:'试听音效',note:'调节音量不会暂停联机或答题。'},
@@ -398,9 +449,9 @@ const Sfx = (() => {
       const seconds=chars.reduce((sum,c)=>sum+(VOICE_MASTER[packId(c)]?.intro.seconds||0),0);
       return seconds?Math.ceil((seconds+.30)*1000):0;
     },
-    resetRound(){stopEffects();resetDuck();},
+    resetRound(){cancelOutcome();stopEffects();resetDuck();},
     playUI,playAnnouncer,warmOpening,primeOpening,
-    openingAudit:()=>({musicFamily,menuTrack:MENU_TRACKS[menuIndex],musicPlaying:!!music&&!music.paused,ui:{...openingAudio.ui},announcer:{...openingAudio.announcer},filesReady:[...Object.values(UI_FILES),...Object.values(ANNOUNCER_FILES)].filter(f=>decoded.has(url(f))).length,totalFiles:Object.keys(UI_FILES).length+Object.keys(ANNOUNCER_FILES).length}),
+    openingAudit:()=>({version:'7.4.1',context:ctx?.state||'not-started',musicFamily,menuTrack:MENU_TRACKS[menuIndex],musicPlaying:!!music&&!music.paused,ui:{...openingAudio.ui},announcer:{...openingAudio.announcer},filesReady:[...Object.values(UI_FILES),...Object.values(ANNOUNCER_FILES)].filter(f=>decoded.has(url(f))).length,totalFiles:Object.keys(UI_FILES).length+Object.keys(ANNOUNCER_FILES).length}),
     muted:()=>muted,
     volumes:()=>({bgm:bgmVolume,sfx:sfxVolume,voice:voiceVolume,muted}),
     setVolume(kind,value) {
@@ -448,26 +499,26 @@ const Sfx = (() => {
       }
       return {kind,sfxEnd,voiceEnd};
     },
-    // V7.4 final match: local perspective determines cue, no simultaneous annoucer/character speech.
+    // V7.4.1: verified per-result cue queue, idempotent within the match gate.
     playMatchOutcome(winner,loser,{kind='win',cue,double=false}={}){
       cancelOutcome();resultPlays[kind]++;
-      let end=0,played=false,file=kind==='win'?VICTORY_FILE:RESULT_FILES[kind];
-      if(!muted&&!document.hidden&&!paused&&sfxVolume>0&&ensureContext()&&ctx.state==='running'){
-        const b=decoded.get(url(file));if(b){playBuffer(b,.48,sfxBus,0,null,true);played=true;end=b.duration;duck(Math.min(5000,end*1000+150))}else loadSample(url(file));
-      }
-      let at=.16;
-      const call=n=>{if(playAnnouncer(n,at,true)){at+= (decoded.get(url(ANNOUNCER_FILES[n]))?.duration||1.4)+.13}};
-      if(double)call('double-perfect');call(cue);
-      // Keep the two original character lines; put them AFTER the announcer and each other.
-      const voiceEnd=playVoice('win',winner,{delay:Math.max(at+.12,1)})||at;
-      playVoice('defeat',loser,{delay:Math.max(end,voiceEnd,at)+.25});
-      lastResultCue={kind,file,played,cue,double,winner:winner?.id||null,loser:loser?.id||null,at:Date.now()};
-      return {kind,sfxEnd:end,voiceEnd};
+      const file=kind==='win'?VICTORY_FILE:RESULT_FILES[kind],cues=[...(double?['double-perfect']:[]),cue].filter(n=>ANNOUNCER_FILES[n]);
+      const audit={kind,file,played:false,cue:cue||null,double,winner:winner?.id||null,loser:loser?.id||null,at:Date.now(),announcerStatus:'pending',attempts:0,cues:[]};
+      lastResultCue=audit;
+      outcomeJob={epoch:outcomeEpoch,kind,file,cues,winner,loser,audit,attempts:0,busy:false,started:false,timer:null};
+      retryOutcome();return audit;
+    },
+    outcomeAudit(){
+      const last=lastResultCue?{...lastResultCue,cues:lastResultCue.cues?.map(c=>({...c}))}:null;
+      if(last?.cues?.length&&last.cues.every(c=>c.status==='completed'))last.announcerStatus='completed';
+      return last;
     },
     async resultsAudit() {
       const files={win:VICTORY_FILE,...RESULT_FILES};
       const ready=Object.fromEntries(await Promise.all(Object.entries(files).map(async ([k,f])=>{const b=await loadSample(url(f));return [k,{file:f,ready:!!b,seconds:b?.duration||0}]})));
-      return {version:'7.4.0',files:ready,plays:{...resultPlays},last:lastResultCue};
+      const last=lastResultCue?{...lastResultCue,cues:lastResultCue.cues?.map(c=>({...c}))}:null;
+      if(last?.cues?.length&&last.cues.every(c=>c.status==='completed'))last.announcerStatus='completed';
+      return {version:'7.4.1',files:ready,plays:{...resultPlays},last};
     },
     async victoryAudit() {
       const buffer=await loadSample(url(VICTORY_FILE));

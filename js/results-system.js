@@ -2,7 +2,7 @@
    No changes to combat damage, question timers, sprite engine, VFX or network decisions. */
 (function(){
  'use strict';
- const VERSION='7.4.0',engine=window.MBResults,meta=window.MBResultsAssets;
+ const VERSION='7.4.1',engine=window.MBResults,meta=window.MBResultsAssets;
  if(!engine||!meta)return;
  engine.configure(meta.glyphs);
  const sides=['L','R'],valid=t=>sides.includes(t),num=x=>Number.isInteger(x)&&x>=0;
@@ -116,10 +116,64 @@
   const find=s=>root.querySelector(s),canvas=find('#mb73Canvas'),ctx=canvas.getContext('2d',{alpha:false});
   if(!ctx){root.remove();return false;}
   ui={fight,root,surface:find('#mb73Surface'),board:find('#mb73Board'),canvas,ctx,rematch:find('#mb73Rematch'),menu:find('#mb73Menu'),lang:find('#mb73Lang'),audio:find('#mb73Audio'),top:find('#mb73Top'),unlock:find('#mb73Unlock'),summary:find('#mb73Summary'),dismissed:false,W:0,H:0,scale:1};
+  mountStats();
   ui.audio.addEventListener('click',()=>{const b=document.querySelector('#mbAudioFight');if(b)b.click();});
   ui.unlock.querySelector('button').addEventListener('click',()=>{ui.dismissed=true;ui.unlock.hidden=true});
   if(typeof ResizeObserver==='function'){observer=new ResizeObserver(()=>{if(active)paint(true)});observer.observe(ui.surface);}
   return true;
+ }
+ // V7.4.1 stats typography is drawn at real CSS pixel sizes, not squeezed into the
+ // low-resolution scene canvas. Existing pixel stage/title animation remains intact.
+ function mountStats(){
+  const el=document.createElement('section');el.id='mb741Stats';el.hidden=true;
+  el.setAttribute('aria-label','Match statistics');
+  el.innerHTML='<h2 class="mb741-title"></h2><div class="mb741-players"></div><div class="mb741-metrics"></div><div class="mb741-streak"><div class="mb741-streak-label"></div><div class="mb741-streak-values"><span></span><span></span></div></div>';
+  ui.board.append(el);
+  const players=el.querySelector('.mb741-players'),metrics=el.querySelector('.mb741-metrics');
+  const cards=sides.map((side,i)=>{const node=document.createElement('div');node.className='mb741-player side-'+side;node.innerHTML='<img alt=""><div><b>P'+(i+1)+'</b><span></span></div>';players.append(node);return {node,im:node.querySelector('img'),name:node.querySelector('span')};});
+  const rows=Array.from({length:5},()=>{const row=document.createElement('div');row.className='mb741-metric';row.innerHTML='<strong class="side-L"></strong><span></span><strong class="side-R"></strong>';metrics.append(row);return [...row.children];});
+  ui.stats={el,cards,rows,title:el.querySelector('.mb741-title'),streakLabel:el.querySelector('.mb741-streak-label'),streak:[...el.querySelector('.mb741-streak-values').children],lastSize:'',contentKey:''};
+ }
+ const setText=(el,value)=>{const v=String(value);if(el.textContent!==v)el.textContent=v;};
+ function paintStats(d,t,lang,audit){
+  const st=ui.stats,b=audit.statsBox;if(!st||!b||audit.statsAlpha<=0){if(st)st.el.hidden=true;return;}
+  const el=st.el,k=ui.scale;
+  // Round all geometry to whole CSS pixels, including the initial slide-in.
+  const pad=Math.max(3,Math.round(k*4)),x=Math.round(b.x*k)+pad,y=Math.round(b.y*k)+pad;
+  const w=Math.max(1,Math.round((b.x+b.w)*k)-x-pad),h=Math.max(1,Math.round((b.y+b.h)*k)-y-pad);
+  const key=[x,y,w,h,lang].join('|');if(key!==st.lastSize){
+   Object.assign(el.style,{left:x+'px',top:y+'px',width:w+'px',height:h+'px'});st.lastSize=key;
+   // Fusion Pixel is a real 12px grid: use integer multiples; the smaller rows always retain 12px.
+   // Latin digits use a separate pixel face at 8px increments, never transform/scale text.
+   const tight=h<215,mini=h<175,gap=h<250?2:Math.min(6,Math.floor(h*.012));
+   const titleH=Math.max(17,Math.min(36,Math.floor(h*.095))),cardH=Math.max(30,Math.min(74,Math.floor(h*.19))),streakH=Math.max(28,Math.min(56,Math.floor(h*.15)));
+   const rowH=Math.floor((h-titleH-cardH-streakH-3*gap-4*gap)/5);
+   const label=rowH>=30&&w>=350?24:12;
+   const num=rowH>=42&&w>=400?32:rowH>=28&&w>=330?24:rowH>=16?16:12;
+   const name=cardH>=69&&w>=500?24:12, face=Math.min(Math.max(24,Math.floor(cardH-6)),Math.floor(w*.19),62);
+   for(const [k,v] of Object.entries({'--mb741-gap':gap,'--mb741-title-h':titleH,'--mb741-card-h':cardH,'--mb741-streak-h':streakH,'--mb741-label':label,'--mb741-value':num,'--mb741-name':name,'--mb741-face':face,'--mb741-small':mini?12:tight?12:rowH>=32?24:12}))el.style.setProperty(k,v+'px');
+   el.dataset.compact=mini?'mini':tight?'tight':'normal';
+  }
+  el.hidden=false;el.style.opacity=String(audit.statsAlpha);
+  el.style.setProperty('--mb741-edge',engine.P[d.palette]?.edge||'#f7b447');el.style.setProperty('--mb741-back',engine.P[d.palette]?.back||'#2a1d22');el.style.setProperty('--mb741-light',engine.P[d.palette]?.light||'#fff8c5');
+  setText(st.title,lang==='zh'?'答题统计':'MATCH STATS');
+  setText(st.streakLabel,lang==='zh'?'双方连胜':'WIN STREAK');
+  const ids=[d.left,d.right];
+  st.cards.forEach((card,i)=>{
+   const id=ids[i],name=assets.roles[id][lang].name.toUpperCase(),src=assets.images[id+'/portrait.png']?.src;
+   if(src&&card.im.src!==src)card.im.src=src;
+   setText(card.name,name);card.im.alt=name;card.node.dataset.winner=d.winner===i?'1':'0';
+  });
+  const labels=lang==='zh'?['局数','答对','正确率','最高连击','剩余 HP']:['ROUNDS','CORRECT','ACCURACY','MAX COMBO','FINAL HP'];
+  const vals=d.correct.map((n,i)=>[d.score?.[i]??0,n,n===null||!d.answers[i]?null:Math.round(n/d.answers[i]*100),d.combo[i],d.hp[i]]);
+  const ease=q=>1-Math.pow(1-Math.max(0,Math.min(1,q)),3);
+  st.rows.forEach((row,j)=>{
+   const ratio=j===0?1:ease((t-2.18-j*.12)/.55);
+   setText(row[1],labels[j]);
+   for(let i=0;i<2;i++){const n=vals[i][j]===null?null:Math.round(vals[i][j]*ratio),v=n===null?'--':j===1?n+'/'+d.answers[i]:j===2?n+'%':String(n);
+    setText(row[i*2],v);row[i*2].dataset.long=v.length>=6?'1':'0';}
+  });
+  st.streak.forEach((e,i)=>{const before=d.streakBefore?.[i],after=t>2.9?d.streakAfter?.[i]:before;setText(e,'P'+(i+1)+' '+(before??'--')+' > '+(after??'--'));});
  }
  function dimensions(){
   const w=ui.surface.clientWidth,h=ui.surface.clientHeight;if(w<100||h<100)return null;
@@ -140,7 +194,7 @@
  function place(el,b,k){el.style.left=b.x*k+'px';el.style.top=b.y*k+'px';el.style.width=b.w*k+'px';el.style.height=b.h*k+'px';}
  function resetView(){
   cancelAnimationFrame(raf);raf=0;active=null;started=0;shownKey='';lastDraw=0;
-  if(ui){ui.root.hidden=true;ui.fight.removeAttribute('data-mb73-result');ui.rematch.hidden=true;ui.menu.hidden=true;ui.unlock.hidden=true;ui.dismissed=false;}
+  if(ui){ui.root.hidden=true;ui.fight.removeAttribute('data-mb73-result');ui.rematch.hidden=true;ui.menu.hidden=true;ui.unlock.hidden=true;ui.dismissed=false;if(ui.stats){ui.stats.el.hidden=true;ui.stats.lastSize='';}}
  }
  function discardRound(){
   resetView();round=null;load=null;assets=null;poseLoad=null;poseReadyKey='';failed=null;epoch++;lastAudit=null;renderFault=null;
@@ -156,7 +210,8 @@
   const reduced=window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   const t=reduced?6.9:Math.min(6.95,elapsed);
   try{
-   lastAudit=engine.render(ui.ctx,W,H,d,t,S.lang,assets);
+   lastAudit=engine.render(ui.ctx,W,H,d,t,S.lang,assets,{domStats:true});
+   paintStats(d,t,S.lang,lastAudit);
    ui.fight.dataset.mb73Result='1';ui.lang.textContent=S.lang==='zh'?'EN':'中';
    ui.audio.setAttribute('aria-label',S.lang==='zh'?'音频设置':'Audio settings');
    const footer=lastAudit.layout.footer,firstW=Math.floor((footer.w-5)*.59),buttons=t>=3.05;
@@ -206,7 +261,7 @@
   const d=data();return {version:VERSION,active:!!active,kind:d?.id||null,winner:getGame()?.S?.winner??null,
    ready:!!assets&&!!poseReadyKey,pending:(!assets&&!!load||!!poseLoad)&&!failed,fallback:!!failed||!!renderFault,fault:failed||renderFault,
    data:d?{title:d.title,score:d.score,hp:d.hp,correct:d.correct,answered:d.answers,maxCombo:d.combo,streak:d.streak,streakBefore:d.streakBefore,streakAfter:d.streakAfter,arena:d.arena,spectator:d.spectator}:null,
-   dimensions:ui?{logicalWidth:ui.W,logicalHeight:ui.H,scale:ui.scale}:null,render:lastAudit};
+   dimensions:ui?{logicalWidth:ui.W,logicalHeight:ui.H,scale:ui.scale}:null,statsTypography:ui?.stats&&!ui.stats.el.hidden?{mode:'native-pixel-font',width:ui.stats.el.clientWidth,height:ui.stats.el.clientHeight,compact:ui.stats.el.dataset.compact}:null,render:lastAudit};
  }
  const api=Object.freeze({version:VERSION,accept,snapshot,importStats,kind,isPerfect,sync,audit});
  window.MoneyBattleResults=api;

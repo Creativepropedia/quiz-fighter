@@ -240,7 +240,7 @@ function endPoses() {
   const w=S.winner,changed=S.outcomeAudioWinner!==w;
   if(changed){Sfx.cancelOutcome?.();S.outcomeAudioWinner=w}
   if(!w){
-    if(changed)Sfx.playOutcome?.(null,null,{kind:'draw'});
+    if(changed)Sfx.playMatchOutcome?.(null,null,{kind:'draw',cue:'draw'});
     return TEAMS.forEach(t=>{const f=fighter(t);f.dataset.pose='draw';Sprite.showDraw(f,CHARS[S.chars[t]]);if(changed)Sfx.play('whiff',CHARS[S.chars[t]],{level:.65})});
   }
   const o=other(w);

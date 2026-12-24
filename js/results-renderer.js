@@ -224,7 +224,7 @@ function button(c,b,textLabel,primary,p,t){
  const m=measure(textLabel,z);
  text(c,textLabel,r.x+r.w/2,r.y+Math.round((r.h-m.h)/2),z,primary?p.light:'#e4ebf5','center',{shadow:'#111423'});
 }
-function render(c,W,H,caseId,t,lang,assets){
+function render(c,W,H,caseId,t,lang,assets,options={}){
  const d=caseId,p=P[d.palette]||P.win;t=clamp(t,0,DURATION-1/240);
  c.imageSmoothingEnabled=false;gridBackdrop(c,W,H,p);const L=layout(W,H),q=ease((t-1.77)/.48),b=mixRect(L.initial,L.stage,q);
  const topH=L.portrait?19:L.wide?18:24;
@@ -233,9 +233,12 @@ function render(c,W,H,caseId,t,lang,assets){
  const head=lang==='zh'?'战斗结算':'MATCH RESULT';
  if(W>350)text(c,head,W-L.m-56,7,1,'#91a5bf','right');
  const stageBounds=stagePanel(c,b,assets,d,p,t,lang);
+ let statsBox=null,statsAlpha=0;
  if(q>.18){
-  c.save();const s=L.stats;let shift=L.portrait?10*(1-q):18*(1-q);c.globalAlpha=clamp((q-.18)/.7);
-  statsPanel(c,{...s,x:ir(s.x+(L.portrait?0:shift)),y:ir(s.y+(L.portrait?shift:0))},assets,d,p,t,lang);c.restore();
+  c.save();const s=L.stats;let shift=L.portrait?10*(1-q):18*(1-q);statsAlpha=clamp((q-.18)/.7);c.globalAlpha=statsAlpha;
+  statsBox={...s,x:ir(s.x+(L.portrait?0:shift)),y:ir(s.y+(L.portrait?shift:0))};
+  if(options.domStats){pixelBox(c,statsBox,'#0f182b',p.edge,'#080c17',4);corners(c,statsBox,p,8);}
+  else statsPanel(c,statsBox,assets,d,p,t,lang);c.restore();
  }
  if(t>2.78){
   const f=L.footer,gap=5,firstW=Math.floor((f.w-gap)*.59);
@@ -244,7 +247,7 @@ function render(c,W,H,caseId,t,lang,assets){
   button(c,d.spectator?f:{x:f.x+firstW+gap,y:f.y,w:f.w-firstW-gap,h:f.h},lang==='zh'?'返回首页':'MAIN MENU',d.spectator,p,t);
   c.restore();
  }
- return {layout:L,stageBounds,phase:t<1.77?'outcome':t<3.25?'stats-in':'complete',case:d.id};
+ return {layout:L,stageBounds,statsBox,statsAlpha,phase:t<1.77?'outcome':t<3.25?'stats-in':'complete',case:d.id};
 }
 function roundBanner(c,W,H,d){
  c.clearRect(0,0,W,H);const p=P[d.kind]||P.win,z=Math.max(1,Math.min(7,Math.floor((W-18)/(measure(d.title,1).w+4)),Math.floor((H-25)/8)));
