@@ -1,0 +1,11 @@
+/* V7.4 isolated live HUD and round overlays. Preserve existing stage/fighter geometry. */
+#game #mb74RoundScore{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;color:#ffdf89;font:400 clamp(10px,1.65vh,17px)/1 var(--mbhud-font,monospace)}
+#game #mb74RoundScore[hidden],#game #mb74RoundBanner[hidden],#game #mb74RoundExit[hidden]{display:none!important}
+#game .mb74-pips{display:inline-flex;gap:3px;align-items:center}
+#game .mb74-pips i{width:9px;height:9px;background:#526076;clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%)}
+#game .mb74-pips.L i.on{background:#68dbf3}
+#game .mb74-pips.R i.on{background:#ff8ba9}
+#game #mb74RoundBanner{position:absolute;inset:0;z-index:13;display:flex;align-items:center;justify-content:center;overflow:hidden;pointer-events:none}
+#game #mb74RoundBanner canvas{image-rendering:pixelated;max-width:100%;max-height:100%;display:block}
+#game #mb74RoundExit{position:absolute;bottom:5px;left:50%;transform:translateX(-50%);z-index:14;background:#11182b;border:1px solid #75839d;color:#f4f5ff;font:400 12px/1.2 var(--mbhud-font,monospace);padding:8px 12px;border-radius:0;min-height:32px}
+@media(orientation:portrait){#game #mb74RoundScore{gap:4px;font-size:11px}#game .mb74-pips i{width:8px;height:8px}}
