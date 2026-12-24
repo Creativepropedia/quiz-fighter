@@ -1,0 +1,16 @@
+/* V7.3: Only the result overlay inside #scr-fight. No selectors for live fight, menu or character select. */
+#scr-fight #mb73Results{position:absolute;inset:0;z-index:33;box-sizing:border-box;background:#0a101f;overflow:hidden;display:flex;flex-direction:column;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)}
+#scr-fight #mb73Results[hidden]{display:none!important}
+#scr-fight[data-mb73-result="1"]>.hud,#scr-fight[data-mb73-result="1"]>.stage,#scr-fight[data-mb73-result="1"]>.bottom{visibility:hidden;pointer-events:none}
+#mb73Surface{position:relative;min-width:0;min-height:0;flex:1;display:grid;place-items:center;overflow:hidden}
+#mb73Board{position:relative;max-width:100%;max-height:100%}
+#mb73Canvas{display:block;width:100%;height:100%;image-rendering:pixelated;image-rendering:crisp-edges;pointer-events:none}
+#mb73Top{position:absolute;top:2px;right:5px;display:flex;gap:4px;z-index:2}
+#mb73Top button{padding:0;width:44px;height:44px;border:1px solid #53617d;border-radius:3px;background:#101a2e;color:#e2eafb;font:400 13px/1 "Fusion Pixel 12px Monospaced SC","MB Arcade Latin",monospace;box-shadow:inset 0 -3px #0a1020}
+#mb73Audio{font-size:22px!important}
+#mb73Board .mb73-hit{position:absolute;z-index:2;border:0;margin:0;padding:0;background:transparent;color:transparent;overflow:hidden;cursor:pointer;touch-action:manipulation}
+#mb73Board .mb73-hit:focus-visible{outline:3px solid #fff7c7;outline-offset:-3px}
+#mb73Unlock{position:absolute;z-index:3;top:52px;left:50%;transform:translateX(-50%);box-sizing:border-box;width:max-content;max-width:96%;padding:8px 10px;background:#322212;border:2px solid #f5cf57;box-shadow:0 3px #141323;display:flex;gap:9px;align-items:center;color:#fff0b5;font:400 clamp(14px,3.6vw,20px)/1.4 "Fusion Pixel 12px Monospaced SC","MB Arcade Latin",monospace;text-align:center}
+#mb73Unlock button{flex:0 0 32px;height:32px;padding:0;background:#0f172b;color:#fff3b5;border:1px solid #d0a446;font-size:20px}
+#mb73Unlock[hidden],#mb73Board [hidden]{display:none!important}
+.mb73-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
