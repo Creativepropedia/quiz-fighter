@@ -2,7 +2,7 @@
    No changes to combat damage, question timers, sprite engine, VFX or network decisions. */
 (function(){
  'use strict';
- const VERSION='7.3.0',engine=window.MBResults,meta=window.MBResultsAssets;
+ const VERSION='7.4.0',engine=window.MBResults,meta=window.MBResultsAssets;
  if(!engine||!meta)return;
  engine.configure(meta.glyphs);
  const sides=['L','R'],valid=t=>sides.includes(t),num=x=>Number.isInteger(x)&&x>=0;
@@ -47,21 +47,19 @@
  }
  function kind(S=getGame()?.S){
   if(!S?.winner)return 'draw';
-  const me=S.online?S.me:'L';
-  if(!S.spectator&&S.winner!==me)return 'lose';
-  return isPerfect(S.winner,S)?'perfect':'win';
+  if(S.online&&!S.spectator&&S.winner!==S.me)return 'lose';
+  return Match.doublePerfect()?'perfect':'win';
  }
  function data(){
   const g=getGame(),S=g?.S;if(!S)return null;
-  const left=g.CHARS[S.chars.L]?.id,right=g.CHARS[S.chars.R]?.id;
-  if(!left||!right)return null;
-  const w=S.winner==='L'?0:S.winner==='R'?1:-1,k=kind(S);
-  const titles={win:'YOU WIN!',lose:'YOU LOSE!',draw:'DRAW!',perfect:'PERFECT!'},zh={win:'胜利',lose:'失利',draw:'双方同分',perfect:'满分胜利'},en={win:'VICTORY',lose:'DEFEAT',draw:'TIE GAME',perfect:'PERFECT VICTORY'};
-  const reports=sides.map(report);
-  let arena=window.MoneyBattleArena?.pickFor?.(S.order,[left,right])||g.Arena?.audit?.().scene||'money-street';
-  if(!/^[a-z-]+$/.test(arena))arena='money-street';
-  return {id:k,palette:k,title:S.spectator&&k==='win'?'P'+(w+1)+' WINS!':titles[k],zh:zh[k],en:en[k],arena,left,right,winner:w,
-   hp:sides.map(t=>S.hp[t]),correct:reports.map(r=>r.correct),answers:reports.map(r=>r.answered),combo:reports.map(r=>r.combo),streak:g.Progress.get().streak,spectator:!!S.spectator};
+  const left=g.CHARS[S.chars.L]?.id,right=g.CHARS[S.chars.R]?.id;if(!left||!right)return null;
+  const match=S.match,w=S.winner==='L'?0:S.winner==='R'?1:-1,k=kind(S),neutral=!S.online||S.spectator;
+  const reports=match?.done?sides.map(t=>({answered:match.total[t].answered,correct:match.total[t].correct,combo:match.total[t].max})):sides.map(report);
+  const titles={win:neutral?'P'+(w+1)+' WINS!':'YOU WIN!',lose:'YOU LOSE!',draw:'DRAW!',perfect:'DOUBLE PERFECT!'},zh={win:'整场胜利',lose:'失利',draw:'双方同分',perfect:'双重满分'},en={win:'MATCH WINNER',lose:'DEFEAT',draw:'TIE GAME',perfect:'2 PERFECT ROUNDS'};
+  const arena=match?.arena||window.MoneyBattleArena?.pickFor?.(S.order,[left,right])||g.Arena?.audit?.().scene||'money-street';
+  return {id:k,palette:k,title:titles[k],zh:zh[k],en:en[k],arena,left,right,winner:w,hp:sides.map(t=>S.hp[t]),
+    score:sides.map(t=>match?.wins[t]||0),correct:reports.map(r=>r.correct),answers:reports.map(r=>r.answered),combo:reports.map(r=>r.combo),
+    streak:g.Progress.get().streak,streakBefore:sides.map(t=>match?.streakBefore?.[t]??null),streakAfter:sides.map(t=>match?.streakAfter?.[t]??null),local:S.online&&!S.spectator?(S.me==='L'?0:1):null,spectator:!!S.spectator};
  }
  function image(path){
   return new Promise((resolve,reject)=>{const im=new Image();im.decoding='async';
@@ -197,7 +195,7 @@
    // Warm only the cached arena/portraits during intro. Never decode new result strips during KO.
    // Late spectators wait until the original resultReady gate.
    if(!load&&!failed&&(S.intro||S.phase==='over'&&S.resultReady))prepare();
-   if(S.phase==='over'&&S.resultReady&&assets){
+   if(S.phase==='over'&&S.resultReady&&S.match?.done&&assets){
     const d=data(),key=(S.winner||'draw')+'|'+d?.id,posesReady=!failed&&ensurePoses(d);
     if(S.resultReady&&posesReady&&d&&assets.images['arena/'+d.arena])show(key);
     else if(active)resetView();
@@ -207,7 +205,7 @@
  function audit(){
   const d=data();return {version:VERSION,active:!!active,kind:d?.id||null,winner:getGame()?.S?.winner??null,
    ready:!!assets&&!!poseReadyKey,pending:(!assets&&!!load||!!poseLoad)&&!failed,fallback:!!failed||!!renderFault,fault:failed||renderFault,
-   data:d?{hp:d.hp,correct:d.correct,answered:d.answers,maxCombo:d.combo,streak:d.streak,arena:d.arena,spectator:d.spectator}:null,
+   data:d?{title:d.title,score:d.score,hp:d.hp,correct:d.correct,answered:d.answers,maxCombo:d.combo,streak:d.streak,streakBefore:d.streakBefore,streakAfter:d.streakAfter,arena:d.arena,spectator:d.spectator}:null,
    dimensions:ui?{logicalWidth:ui.W,logicalHeight:ui.H,scale:ui.scale}:null,render:lastAudit};
  }
  const api=Object.freeze({version:VERSION,accept,snapshot,importStats,kind,isPerfect,sync,audit});

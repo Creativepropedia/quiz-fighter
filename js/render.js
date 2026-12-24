@@ -75,7 +75,7 @@ function renderSelect() {
     mb71Text(el.querySelector('.cmove'), c ? `${L.move}：${c[S.lang].move}` : '');
     mb71Text(el.querySelector('.cquote'), c ? `"${c[S.lang].quote}"` : '');
     el.querySelectorAll('.tile').forEach((b, i) => {
-      const lk = !Progress.isUnlocked(CHARS[i]);
+      const lk = !Progress.isUnlocked(CHARS[i],t);
       b.disabled = !ctl || !p || p.ready || S.starting || lk; b.classList.toggle('on', !!p && p.c === i); b.classList.toggle('locked', lk);
       mb71Text(b.querySelector('.tn'), lk ? L.lockHint(CHARS[i].unlock) : CHARS[i][S.lang].name);
     });
@@ -98,17 +98,18 @@ function renderFight() {
     if (cd.textContent !== text) cd.textContent = text;
     cd.dataset.number = S.countdown > 0 ? '1' : '0';
   }
-  const ended = over && S.resultReady, ovR = $('#ovResult');
+  const ended = over && S.resultReady && S.match?.done, ovR = $('#ovResult');
   mb71Hidden(ovR, !ended); $('#bottom').classList.toggle('ended', ended); mb71Hidden($('#endBar'), !ended);
   mb71Hidden($('#endBar [data-act="rematch"]'), S.spectator);
   if (ended) {
     const w = S.winner;
     ovR.dataset.w = w || 'draw';
-    $('#ovTitle').textContent = w ? L.win(S.names[w] || (w === 'L' ? L.p1 : L.p2)) : L.draw;
-    $('#ovSub').textContent = `${w ? (w === 'L' ? L.sideL : L.sideR) + '　' : ''}HP ${S.hp.L} : ${S.hp.R}`;
+    $('#ovTitle').textContent=w?(S.online&&!S.spectator?(S.me===w?(Match.doublePerfect()?'DOUBLE PERFECT!':'YOU WIN!'):'YOU LOSE!'):(Match.doublePerfect()?'DOUBLE PERFECT!':'P'+(w==='L'?1:2)+' WINS!')):L.draw;
+    $('#ovSub').textContent='P1 '+S.match.wins.L+' : '+S.match.wins.R+' P2　HP '+S.hp.L+' : '+S.hp.R;
     mb71Hidden($('#ovPerfect'), !S.perfectNow);
     $('#ovUnlock').textContent = S.unlockedNow.length ? L.unlocked(S.unlockedNow.map(c => c[S.lang].name).join(' / ')) : '';
   }
+  window.MoneyBattleRoundUI?.sync();
   const ovP = $('#ovPause'), why = S.paused;
   mb71Hidden(ovP, !(playing && why));
   if (!ovP.hidden) {

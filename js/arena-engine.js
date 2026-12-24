@@ -164,7 +164,7 @@
   const S=game.S;
   if(!fight.hidden&&S.screen==='fight'&&S.phase!=='idle'){
    if(roundRef!==S.order||roundChars!==ids(game).join('|')){
-    const chars=ids(game),id=pickFor(S.order,chars);if(id)activate(S.order,chars,id);
+    const chars=ids(game),id=S.match?.arena||pickFor(S.order,chars);if(id&&current?.id===id){roundRef=S.order;roundChars=chars.join('|');safePaint();runFrames()}else if(id)activate(S.order,chars,id);
    }else if(current){safePaint();runFrames()}
   }else{
    if(roundRef||current||pending)clearRound();
@@ -172,7 +172,7 @@
    if(!select.hidden&&S.screen==='select'&&S.starting){
     const chars=ids(game),k=chars.join('|');
     if(warmedDeck!==S.order||warmedChars!==k){
-     warmedDeck=S.order;warmedChars=k;const id=pickFor(S.order,chars);
+     warmedDeck=S.order;warmedChars=k;const id=S.match?.arena||pickFor(S.order,chars);
      if(id){preloadFault=null;get(id).catch(e=>{preloadFault=String(e)})}
     }
    }

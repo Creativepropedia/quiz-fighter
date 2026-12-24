@@ -23,7 +23,7 @@ async function wireOpen(room, onMsg) {
   }
 }
 const netSend = m => { if (wire) wire.send({ ...m, id:S.id }); };
-const sendHello = () => { const p = S.pick[S.me || 'L']; netSend({ t:'hello', qv:QuestionEngine.VERSION, name:S.name, ts:S.joinedAt, c:p.c, ready:p.ready, f:S.phase !== 'idle', spec:S.spectator }); };
+const sendHello = () => { const p = S.pick[S.me || 'L']; netSend({ t:'hello', qv:QuestionEngine.VERSION, mv:Match.VERSION, streak:Progress.get().streak, mid:S.match?.id||null, ra:S.match?.attempt||0, rr:!!(S.match&&S.match.last?.attempt===S.match.attempt), name:S.name, ts:S.joinedAt, c:p.c, ready:p.ready, f:S.phase !== 'idle', spec:S.spectator }); };
 
 function roster() {
   const now = Date.now(), list = S.spectator ? [] : [{ id:S.id, name:S.name, ts:S.joinedAt, me:true }];   // 老师不算玩家
@@ -74,10 +74,16 @@ function onNet(m) {
   if (!m || m.id === S.id || !S.online) return;
   if (m.t === 'hello') {
     const isNew = !S.peers[m.id];
-    S.peers[m.id] = { name:m.name, ts:m.ts, c:m.c, ready:m.ready, f:m.f, spec:m.spec, qv:m.qv, seen:Date.now() };
+    S.peers[m.id] = { name:m.name, ts:m.ts, c:m.c, ready:m.ready, f:m.f, spec:m.spec, qv:m.qv, mv:m.mv, streak:m.streak, mid:m.mid, ra:m.ra, seen:Date.now() };
     if (isNew) sendHello();
+    // Idempotent recovery for a missed round transition/authoritative result.
+    if(!m.spec&&S.match&&m.mv===Match.VERSION&&m.mid===S.match.id){
+      if(S.me==='L'&&m.ra===S.match.attempt-1&&S.roundNextPacket?.ra===S.match.attempt)netSend(S.roundNextPacket);
+      if(S.me==='L'&&m.ra===S.match.attempt&&!m.rr&&S.match.last?.attempt===S.match.attempt)netSend({t:'over',...Match.tag(),w:S.match.last.winner,reason:S.match.last.reason,match:Match.snapshot()});
+      if(S.me==='R'&&S.roundIntermission&&m.ra===S.match.attempt)netSend({t:'roundReady',...Match.tag()});
+    }
     if (S.spectator && !m.spec) {                 // 老师：中途进来就向玩家要当前战况；一局结束后玩家回选角，老师跟着回去
-      if (m.f && S.phase === 'idle' && !S.starting) netSend({ t:'ask' });
+      if(m.f&&(!S.match||m.mid===S.match.id&&m.ra>S.match.attempt)&&!S.starting)netSend({t:'ask'});
       else if (!m.f && S.phase === 'over') { resetBoard(); go('select'); }
     }
     updateRoles();
@@ -89,6 +95,7 @@ function onNet(m) {
     delete S.peers[m.id];
     if (!wasOpp) return;
     if (S.phase === 'playing') pauseGame('left');
+    else if(S.phase==='over'&&!S.match?.done){clearTimeout(S.roundTimer);S.roundIntermission=true;S.roundBanner={title:'OPPONENT LEFT',sub:'RETURN TO MAIN MENU',kind:'draw'};render();}
     else if (S.screen === 'select') { S.starting = false; clearTimeout(S.cdTimer); updateRoles(); render(); }
     return;
   }
@@ -96,41 +103,53 @@ function onNet(m) {
   const from = S.spectator ? S.peers[m.id] : oppPeer();
   if (!from || S.spectator && from.spec || !S.spectator && m.id !== from.id) return;
   S.peers[m.id].seen = Date.now();
-  if (m.t === 'go' && S.screen === 'select' && !S.starting && (S.spectator || S.me === 'R')) beginCountdown(m);
+  const host=S.spectator?roster()[0]?.id===m.id:S.me==='R';
+  if (m.t === 'go' && S.screen === 'select' && !S.starting && host) beginCountdown(m);
   else if (m.t === 'res') onRes(m);
   else if (m.t === 'pause') pauseGame('user', from.name);
   else if (m.t === 'resume' && S.paused === 'user') resumeGame();
-  else if (m.t === 'over') onOver(m);
+  else if(m.t==='over'&&host)onOver(m);
+  else if(m.t==='roundStart'&&host)onRoundStart(m);
+  else if(m.t==='roundReady'&&S.me==='L'&&Match.matches(m))S.roundGuestReady=true;
   else if (m.t === 'sync' && S.spectator) onSync(m, from);
 }
 
 // 玩家回答老师的「现在打到哪了」
 function sendSync() {
-  if (S.phase === 'idle' || !S.me || S.intro) return;
+  if (S.phase === 'idle' || !S.me || S.intro || !S.match) return;
   const now = Date.now(), t = S.teams[S.me];
   let hudStreak,resultStats; try { hudStreak = window.MoneyBattleHUD?.snapshot(S.me); } catch (_) {}
   // V7.3: optional read-only statistics in the existing teacher snapshot.
   try { resultStats=window.MoneyBattleResults?.snapshot(S.me); } catch (_) {}
-  netSend({ t:'sync', s:S.me, go:{ qv:QuestionEngine.VERSION, order:S.order, c:[S.chars.L, S.chars.R], n:[S.names.L, S.names.R] }, hp:S.hp, over:S.phase === 'over' ? { w:S.winner } : null, paused:S.paused,
+  netSend({ t:'sync', ...Match.tag(), match:Match.snapshot(), s:S.me, go:{ qv:QuestionEngine.VERSION, order:S.order, c:[S.chars.L, S.chars.R], n:[S.names.L, S.names.R] }, hp:S.hp, over:S.me==='L'&&S.match.last?.attempt===S.match.attempt?{w:S.match.last.winner,reason:S.match.last.reason}:null, paused:S.paused,
     team:{ index:t.index, status:t.status, result:t.result, selected:t.status === 'feedback' ? t.selected : null, answered:t.answered, ms:Math.max(0, t.deadline - now), adv:Math.max(0, t.advanceAt - now), ...(Number.isInteger(hudStreak) ? { hudStreak } : {}), ...(resultStats ? { resultStats } : {}) } });
 }
 // 老师收到玩家的战况：第一份用来开局，之后每个玩家各补自己这一队的进度
-function onSync(m, from) {
-  const t = m.s; if (!TEAMS.includes(t)) return;
-  if (m.go?.qv !== QuestionEngine.VERSION || !QuestionEngine.isDeck(m.go.order)) return warnQuestionVersion();
-  if (S.phase === 'idle' && !S.starting) {
-    installOrder(m.go.order); S.chars = { L:m.go.c[0], R:m.go.c[1] }; S.names = { L:m.go.n[0], R:m.go.n[1] };
-    Object.values(S.chars).forEach(i => Sprite.preload(CHARS[i]));
-    startFight({ skipIntro:true });
+function onSync(m,from){
+  const t=m.s;if(!TEAMS.includes(t)||m.mv!==Match.VERSION||!Match.valid(m.match)||m.mid!==m.match.id||m.ra!==m.match.attempt)return;
+  if(m.go?.qv!==QuestionEngine.VERSION||!QuestionEngine.isDeck(m.go.order))return warnQuestionVersion();
+  const host=roster()[0]?.id===m.id;
+  const need=!S.match||S.match.id===m.mid&&m.ra>S.match.attempt;
+  if(need){
+    if(!host||t!=='L')return;
+    if(!installOrder(m.go.order)||!Match.adopt(m.match))return;
+    S.chars={L:m.go.c[0],R:m.go.c[1]};S.names={L:m.go.n[0],R:m.go.n[1]};
+    Object.values(S.chars).forEach(i=>Sprite.preload(CHARS[i]));
+    S.starting=false;clearTimeout(S.cdTimer);startFight({skipIntro:true});
+    // Ask again to collect the other side's current answer index if it replied first.
+    netSend({t:'ask'});
   }
-  if (S.phase === 'idle' || !QuestionEngine.sameDeck(S.order, m.go.order)) return;
-  const now = Date.now(), x = m.team;
-  Object.assign(S.teams[t], { index:x.index, status:x.status, result:x.result, selected:x.selected, answered:x.answered, deadline:now + x.ms, advanceAt:now + x.adv, remaining:Math.ceil(x.ms / 1000) });
-  // V6: optional snapshot for spectators; never replay old hits or overwrite newer streaks.
-  try { window.MoneyBattleHUD?.sync(t, x.answered, x.hudStreak); } catch (_) {}
-  try { window.MoneyBattleResults?.importStats(t,x.resultStats,x.answered); } catch (_) {}
-  for (const k of TEAMS) S.hp[k] = Math.min(S.hp[k], m.hp[k]);
-  if (m.over && S.phase === 'playing') finishGame('completed', m.over.w);
-  else if (m.paused && !S.paused) pauseGame(m.paused, from.name);
+  if(!Match.matches(m)||!QuestionEngine.sameDeck(S.order,m.go.order))return;
+  const x=m.team;if(!x||x.answered<S.teams[t].answered)return;
+  const now=Date.now();
+  Object.assign(S.teams[t],{index:x.index,status:x.status,result:x.result,selected:x.selected,answered:x.answered,deadline:now+x.ms,advanceAt:now+x.adv,remaining:Math.ceil(x.ms/1000)});
+  try{window.MoneyBattleHUD?.sync(t,x.answered,x.hudStreak)}catch(_){}
+  try{window.MoneyBattleResults?.importStats(t,x.resultStats,x.answered)}catch(_){}
+  if(S.match.last?.attempt===S.match.attempt&&S.phase==='over')S.hp={...S.match.last.hp};
+  else for(const k of TEAMS)S.hp[k]=Math.min(S.hp[k],m.hp[k]);
+  if(m.over&&host&&S.phase==='playing'){
+    if(S.match.last?.attempt===S.match.attempt){S.phase='over';S.winner=m.over.w;S.hp={...S.match.last.hp};stopClock();scheduleResult(m.over.reason)}
+    else onOver({...m,t:'over',w:m.over.w,reason:m.over.reason});
+  }else if(m.paused&&!S.paused)pauseGame(m.paused,from.name);
   render();
 }

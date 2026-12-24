@@ -1,9 +1,9 @@
 // ---------- 选角 ----------
-function pick(t, c) { const p = pickOf(t); if (!canControl(t) || !p || p.ready || S.starting || !Progress.isUnlocked(CHARS[c])) return; S.pick[t].c = c; if (S.online) sendHello(); render(); }
+function pick(t, c) { const p = pickOf(t); if (!canControl(t) || !p || p.ready || S.starting || !Progress.isUnlocked(CHARS[c],t)) return; S.pick[t].c = c; if (S.online) sendHello(); render(); }
 function ready(t) {
   const p = pickOf(t); if (!canControl(t) || !p || S.starting) return;
   if (S.online && !oppPeer()) return;
-  if (S.online && oppPeer().qv !== QuestionEngine.VERSION) return warnQuestionVersion();
+  if (S.online && (oppPeer().qv !== QuestionEngine.VERSION || oppPeer().mv !== Match.VERSION)) return warnQuestionVersion();
   S.pick[t].ready = !S.pick[t].ready;
   if (S.online) sendHello();
   render(); maybeStart();
@@ -13,13 +13,17 @@ function maybeStart() {
   const a = pickOf('L'), b = pickOf('R');
   if (!a || !b || !a.ready || !b.ready) return;
   if (S.online && S.me !== 'L') return;           // 联机时由 P1 的设备发出开战
-  if (S.online && oppPeer()?.qv !== QuestionEngine.VERSION) return warnQuestionVersion();
+  if (S.online && (oppPeer()?.qv !== QuestionEngine.VERSION || oppPeer()?.mv !== Match.VERSION)) return warnQuestionVersion();
   const m = { t:'go', qv:QuestionEngine.VERSION, order:newOrder(), c:[a.c, b.c], n:[S.names.L, S.names.R] };
+  const arena=window.MoneyBattleArena?.pickFor?.(m.order,m.c.map(i=>CHARS[i].id));
+  Match.start(Match.id(),arena,{L:Progress.get('L').streak,R:S.online?oppPeer()?.streak:Progress.get('R').streak});
+  m.mv=Match.VERSION;m.match=Match.snapshot();
   if (S.online) netSend(m);
   beginCountdown(m);
 }
 function beginCountdown(m) {
-  if (m.qv !== QuestionEngine.VERSION || !installOrder(m.order)) { warnQuestionVersion(); return; }
+  if (m.qv !== QuestionEngine.VERSION || m.mv!==Match.VERSION || !Match.valid(m.match) || !installOrder(m.order)) { warnQuestionVersion(); return; }
+  Match.adopt(m.match);
   S.starting = true; S.chars = { L:m.c[0], R:m.c[1] };
   if (S.online) S.names = { L:m.n[0], R:m.n[1] };
   // Preserve the original fixed asset-preparation window on both peers.
@@ -35,6 +39,8 @@ function beginCountdown(m) {
 
 // ---------- 战斗规则 ----------
 function startFight({ skipIntro = false } = {}) {
+  Match.ensure();clearTimeout(S.roundTimer);S.roundTimer=null;
+  S.roundIntermission=false;S.roundAwait=false;S.roundBanner=null;S.roundBannerAt=null;S.roundReadyAt=0;S.roundGuestReady=false;
   S.stats = { L:{ bad:0 }, R:{ bad:0 } };
   stopClock(); clearTimeout(S.finishTimer); clearEffects();
   Sfx.resetRound?.(); Sfx.cancelOutcome?.(); S.outcomeAudioWinner=undefined;
@@ -43,17 +49,17 @@ function startFight({ skipIntro = false } = {}) {
   S.hp = { L:CONFIG.HP, R:CONFIG.HP }; S.teams = { L:makeTeam(), R:makeTeam() };
   const now = Date.now(); TEAMS.forEach(t => { S.teams[t].deadline = now + CONFIG.TIME * 1000; });
   Object.assign(S, { phase:'playing', winner:null, resultReady:false, paused:null, intro:!skipIntro, introStartedAt:now, introPending:[], openingCountdownAt:null, countdown:-1, resultRecorded:false });
-  Object.values(S.chars).forEach(i => Sfx.preload(CHARS[i])); // 老师中途加入或重赛也预加载
+  Object.values(S.chars).forEach(i => Sfx.preload(CHARS[i])); Sfx.warmOpening?.(); // 老师中途加入或重赛也预加载
   mountFighters();
   go('fight');
   S.tickTimer = setInterval(tick, 100);
   if (skipIntro) { TEAMS.forEach(t => pose(t, 'guard')); return; } // 中途进来的老师直接看现场
   S.introStartedAt = Date.now();
-  S.introMinMs = Sfx.introDuration?.(TEAMS.map(t=>CHARS[S.chars[t]]))||0;
+  S.introMinMs = S.match.attempt===1?(Sfx.introDuration?.(TEAMS.map(t=>CHARS[S.chars[t]]))||0):0;
   TEAMS.forEach(t => {
     const c = CHARS[S.chars[t]];
-    pose(t, Sprite.duration(c, 'intro') ? 'intro' : 'guard');
-    Sfx.play('intro', c, { level:.70 });
+    pose(t, S.match.attempt===1&&Sprite.duration(c,'intro')?'intro':'guard');
+    if(S.match.attempt===1)Sfx.play('intro',c,{level:.70});
   });
   updateIntro();
 }
@@ -73,20 +79,26 @@ function updateIntro() {
     }
     return;
   }
+  if(S.roundBannerAt!=null){
+    if(Date.now()-S.roundBannerAt<1550)return;
+    S.roundBannerAt=null;S.roundBanner=null;
+    S.openingCountdownAt=Date.now();S.countdown=CONFIG.COUNTDOWN;render();Sfx.play('count');return;
+  }
   const elapsed = Date.now() - S.introStartedAt;
   let done = elapsed >= (S.introMinMs||0);
   for (const t of TEAMS) {
-    const ms = Sprite.duration(CHARS[S.chars[t]], 'intro');
+    const ms = S.match.attempt===1?Sprite.duration(CHARS[S.chars[t]],'intro'):0;
     if (elapsed < ms) done = false;
     else if (fighter(t).dataset.pose === 'intro') pose(t, 'guard');
   }
   if (!done) return;
-  S.openingCountdownAt = Date.now();
-  S.countdown = CONFIG.COUNTDOWN;
-  render(); Sfx.play('count');
+  const side=Match.point(),sub=side?'MATCH POINT P'+(side==='L'?1:2):Match.round()===3?'NEXT WIN TAKES THE MATCH':S.match.last?.winner===null&&S.match.attempt>1?'DRAW REPLAY':'FIRST TO 2 WINS';
+  S.roundBannerAt=Date.now();S.roundBanner={title:Match.label(),sub,kind:Match.round()===3?'perfect':'win'};
+  Sfx.playUI?.('vs-boom',.30);Sfx.playAnnouncer?.(Match.round()===3?'final-round':Match.round()===2?'round-two':'round-one');
+  render();
 }
 function finishOpening() {
-  S.intro = false;
+  S.intro = false; S.roundBanner=null; S.roundBannerAt=null;
   TEAMS.forEach(t => { S.teams[t].deadline = Date.now() + CONFIG.TIME * 1000; S.teams[t].remaining = CONFIG.TIME; });
   announce('FIGHT!', ''); Sfx.play('go'); render();
   if (S.online) sendHello();
@@ -135,7 +147,7 @@ function resolve(t, result) {
   // V6: optional confirmed-answer streak metadata; combat, score and transport remain unchanged.
   let hudStreak;
   try { hudStreak = window.MoneyBattleHUD?.accept(t, result); } catch (_) {}
-  if (S.online) netSend({ t:'res', s:t, qi:team.index, result, i:result === 'timeout' ? null : team.selected, ...(Number.isInteger(hudStreak) ? { hudStreak } : {}) });
+  if (S.online) netSend({ t:'res', ...Match.tag(), s:t, qi:team.index, result, i:result === 'timeout' ? null : team.selected, ...(Number.isInteger(hudStreak) ? { hudStreak } : {}) });
   applyResult(t, result);
 }
 // 本机答题和收到对手的答题共用：答对就攻击对方
@@ -151,6 +163,7 @@ function applyResult(t, result) {
   render();
 }
 function onRes(m) {
+  if(!Match.matches(m))return;
   if (S.phase !== 'playing') return;
   if (S.intro) { S.introPending.push(m); return; }
   const t = S.spectator ? m.s : other(S.me), team = S.teams[t]; if (!team || m.qi < team.answered) return;
@@ -171,11 +184,13 @@ function checkDone() {
 }
 function finishGame(reason, w) {
   if (S.phase === 'over') return;
-  S.phase = 'over'; S.paused = null; stopClock();
-  S.winner = w !== undefined ? w : S.hp.L === S.hp.R ? null : S.hp.L > S.hp.R ? 'L' : 'R';
-  if (S.online && S.me === 'L') netSend({ t:'over', w:S.winner, reason });   // 同时 K.O. 时以 P1 的判定为准
-  scheduleResult(reason);
-  render();
+  const winner=w!==undefined?w:S.hp.L===S.hp.R?null:S.hp.L>S.hp.R?'L':'R';
+  S.phase='over';S.paused=null;stopClock();S.winner=winner;
+  // P1 is the sole online authority. P2 and teachers never commit their own provisional outcome.
+  if(S.online&&(S.me!=='L'||S.spectator)){S.roundAwait=true;render();return}
+  Match.resolve(winner,reason);
+  if(S.online)netSend({t:'over',...Match.tag(),w:winner,reason,match:Match.snapshot()});
+  scheduleResult(reason);render();
 }
 function scheduleResult(reason) {
   S.resultReady = false;
@@ -195,44 +210,82 @@ function scheduleResult(reason) {
       : Math.max(...TEAMS.map(t => Sprite.duration(CHARS[S.chars[t]], 'draw')));
     // 等完整的正向胜利/挥空动作播完才弹结算，稍留时间展示最后一帧。
     S.finishTimer = setTimeout(() => {
-      if (!S.resultRecorded) { recordProgress(); S.resultRecorded = true; }
-      S.resultReady = true; render();
+      if(S.match?.done){
+        if(!S.resultRecorded){recordProgress();S.resultRecorded=true;}
+        S.resultReady=true;playMatchEndAudio();render();
+      }else enterRoundBreak();
     }, S.winner ? Math.max(ko ? 1200 : 900, ms + 150) : Math.max(1900, ms + 300));
   }, wait);
 }
-// 一场结束：更新玩家的连胜和解锁。联机时玩家是自己这一侧；同屏对战时玩家是 P1（左边）。
-function recordProgress() {
-  if (S.spectator) { S.perfectNow = false; S.unlockedNow = []; return; }   // 老师不计连胜
-  const me = S.online ? S.me : 'L', answered = S.teams[me].answered;
-  S.perfectNow = answered > 0 && S.stats[me].bad === 0;      // 满分 = 这一场没有答错、没有超时
-  // Progress.record takes a boolean, not a non-empty result string. Loss/draw must break streak.
-  S.unlockedNow = Progress.record(S.winner === me, S.perfectNow);
+// A round ends after its existing KO/victory/whiff animation; only a completed match records progress.
+function recordProgress(){
+  if(S.spectator){S.perfectNow=false;S.unlockedNow=[];return}
+  const m=S.match;if(!m?.done||m.recorded)return;
+  m.recorded=true;S.unlockedNow=[];S.perfectNow=Match.doublePerfect();
+  for(const t of (S.online?[S.me]:TEAMS)){
+    const r=m.total[t],flawless=r.answered>0&&r.bad===0;
+    S.unlockedNow.push(...Progress.record(m.winner===t,flawless,t));
+    if(m.streakAfter)m.streakAfter[t]=Progress.get(t).streak;
+  }
+  S.unlockedNow=[...new Map(S.unlockedNow.map(c=>[c.id,c])).values()];
+}
+function playMatchEndAudio(){
+  if(S.matchAudioId===S.match?.id)return;S.matchAudioId=S.match.id;
+  const w=S.winner;if(!w)return;
+  const neutral=!S.online||S.spectator,won=neutral||S.me===w,double=won&&Match.doublePerfect();
+  const cue=neutral?(w==='L'?'p1-wins':'p2-wins'):won?'you-win':'you-lose';
+  Sfx.playMatchOutcome?.(CHARS[S.chars[w]],CHARS[S.chars[other(w)]],{kind:won?(double?'perfect':'win'):'lose',cue,double});
 }
 function endPoses() {
-  const w = S.winner, changed = S.outcomeAudioWinner !== w;
-  if(changed){ Sfx.cancelOutcome?.(); S.outcomeAudioWinner=w; }
-  if (!w) {
+  const w=S.winner,changed=S.outcomeAudioWinner!==w;
+  if(changed){Sfx.cancelOutcome?.();S.outcomeAudioWinner=w}
+  if(!w){
     if(changed)Sfx.playOutcome?.(null,null,{kind:'draw'});
-    return TEAMS.forEach(t => { const f = fighter(t); f.dataset.pose = 'draw'; Sprite.showDraw(f, CHARS[S.chars[t]]); if(changed)Sfx.play('whiff', CHARS[S.chars[t]], { level:.65 }); });
-  }   // 平局：统一完整播放各自的 Whiff
-  if (w) { const o = other(w);
-    if(changed){
-      if(typeof Sfx.playOutcome==='function'){
-        let kind='win';try { kind=window.MoneyBattleResults?.kind(S)||kind; } catch (_) {}
-        Sfx.playOutcome(CHARS[S.chars[w]],CHARS[S.chars[o]],{kind});
-      }
-      else Sfx.play('win', CHARS[S.chars[w]]);
-    }
-    pose(w, 'win'); if (S.hp[o] === 0) { if (fighter(o).dataset.pose !== 'ko') pose(o, 'ko'); } else pose(o, 'miss'); } }
-function onOver(m) {
-  if (S.phase === 'playing' && S.intro) { S.introPending.push(m); return; }
-  if (S.phase === 'playing') return finishGame(m.reason, m.w);
-  if (S.phase === 'over' && S.winner !== m.w) {
-    S.winner = m.w;
-    if (m.w && m.reason === 'ko') { S.hp[other(m.w)] = 0; S.hp[m.w] = Math.max(S.hp[m.w], CONFIG.DMG); renderHP(); }
-    if (!S.resultReady) { clearEffects(); scheduleResult(m.reason); } else endPoses();
-    render();
+    return TEAMS.forEach(t=>{const f=fighter(t);f.dataset.pose='draw';Sprite.showDraw(f,CHARS[S.chars[t]]);if(changed)Sfx.play('whiff',CHARS[S.chars[t]],{level:.65})});
   }
+  const o=other(w);
+  if(changed&&Match.roundPerfect()){Sfx.playAnnouncer?.('perfect')}
+  pose(w,'win');if(S.hp[o]===0){if(fighter(o).dataset.pose!=='ko')pose(o,'ko')}else pose(o,'miss');
+}
+function enterRoundBreak(){
+  if(!S.match||S.match.done||S.roundIntermission)return;
+  S.roundIntermission=true;S.roundReadyAt=Date.now();S.resultReady=false;
+  const w=S.winner,point=Match.point(),perfect=Match.roundPerfect();
+  S.roundBanner={title:w?(perfect?'PERFECT!':'P'+(w==='L'?1:2)+' WINS ROUND'):'DRAW!',sub:w?(point?'MATCH POINT P'+(point==='L'?1:2):'ROUND COMPLETE'):'SCORE UNCHANGED - REPLAY',kind:w?(perfect?'perfect':'win'):'draw'};
+  if(point)Sfx.playAnnouncer?.('match-point');
+  if(S.online&&!S.spectator&&S.me==='R')netSend({t:'roundReady',...Match.tag()});
+  if(!S.online||S.me==='L')planNextRound();
+  if(S.pendingRoundStart){const m=S.pendingRoundStart;S.pendingRoundStart=null;onRoundStart(m)}
+  render();
+}
+function planNextRound(){
+  clearTimeout(S.roundTimer);
+  const token=S.match?.attempt,mid=S.match?.id;
+  const next=()=>{
+    if(!S.match||S.match.id!==mid||S.match.attempt!==token||!S.roundIntermission)return;
+    if(Date.now()-S.roundReadyAt<2200||(S.online&&(!oppPeer()||!S.roundGuestReady))){S.roundTimer=setTimeout(next,250);return;}
+    if(!Match.next())return;
+    const deck=newOrder();if(!installOrder(deck))return;
+    const packet={t:'roundStart',...Match.tag(),qv:QuestionEngine.VERSION,order:deck,match:Match.snapshot()};
+    S.roundNextPacket=packet;
+    if(S.online)netSend(packet);
+    startFight();
+  };
+  S.roundTimer=setTimeout(next,2200);
+}
+function onRoundStart(m){
+  if(!S.match||m.mv!==Match.VERSION||m.mid!==S.match.id||m.ra!==S.match.attempt+1||m.qv!==QuestionEngine.VERSION||!Match.valid(m.match)||m.match.id!==m.mid||m.match.attempt!==m.ra||!QuestionEngine.isDeck(m.order))return;
+  if(!S.roundIntermission&&!S.spectator){S.pendingRoundStart=m;return}
+  if(!installOrder(m.order)||!Match.adopt(m.match))return;
+  startFight();
+}
+function onOver(m){
+  if(!Match.matches(m)||!Match.valid(m.match)||m.match.id!==m.mid||m.match.attempt!==m.ra||m.match.last?.attempt!==m.ra||m.match.last.winner!==m.w)return;
+  if(S.intro){S.introPending.push(m);return}
+  if(S.match.last?.attempt===S.match.attempt)return;
+  if(!Match.adopt(m.match))return;
+  S.phase='over';S.paused=null;S.roundAwait=false;stopClock();S.winner=m.w;S.hp={...m.match.last.hp};
+  renderHP();scheduleResult(m.reason);render();
 }
 
 // ---------- 暂停 ----------
@@ -247,7 +300,7 @@ function resumeGame() {
   if (!S.paused) return;
   const d = Date.now() - S.pausedAt;
   if (S.intro) {
-    S.introStartedAt += d;
+    S.introStartedAt += d; if(S.roundBannerAt!=null)S.roundBannerAt+=d;
     if (S.openingCountdownAt != null) S.openingCountdownAt += d;
   }
   for (const t of TEAMS) { S.teams[t].deadline += d; S.teams[t].advanceAt += d; }
@@ -258,15 +311,15 @@ function resumeGame() {
 // ---------- 离开 / 重来 ----------
 function resetBoard() {
   stopClock(); clearTimeout(S.finishTimer); clearTimeout(S.cdTimer); clearEffects();
-  Sfx.cancelOutcome?.(); S.outcomeAudioWinner=undefined;
+  Sfx.cancelOutcome?.(); S.outcomeAudioWinner=undefined;Match.reset();S.pendingRoundStart=null;S.matchAudioId=null;
   Object.assign(S, { phase:'idle', starting:false, paused:null, winner:null, resultReady:false, intro:false, introPending:[], openingCountdownAt:null, countdown:-1 });
 }
 function toMenu() {
-  if (S.phase === 'playing' && S.paused !== 'left' && !S.spectator) Progress.breakStreak();   // 中途退出算断连胜
+  if (S.match&&!S.match.done&&S.paused!=='left'&&!S.spectator) {if(S.online)Progress.breakStreak(S.me);else TEAMS.forEach(t=>Progress.breakStreak(t));}   // 中途退出算断连胜
   resetBoard(); leaveRoom(); S.joinMsg = ''; S.names = { L:'P1', R:'P2' }; go('menu'); }
 function toSelect() {
   resetBoard(); for (const t of TEAMS) S.pick[t].ready = false;
   if (S.online) { sendHello(); updateRoles(); }
   go('select');
 }
-function restartLocal() { Progress.breakStreak(); stopClock(); clearTimeout(S.finishTimer); installOrder(newOrder()); startFight(); }
+function restartLocal(){TEAMS.forEach(t=>Progress.breakStreak(t));resetBoard();installOrder(newOrder());startFight();}

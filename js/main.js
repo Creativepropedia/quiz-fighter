@@ -32,6 +32,6 @@
   }
   $('#bottom').insertBefore($('#pad-L'), $('#bottom').firstChild);
   try { $('#nameIn').value = localStorage.getItem('mb-name') || ''; } catch (e) {}
-  window.__game = { S, CONFIG, CHARS, BANK, ONLINE, Sprite, Progress, Sfx, choose, lock, pick, ready, pauseGame, resumeGame, roster, oppPeer, sendHello };
+  window.__game = { S, CONFIG, CHARS, BANK, ONLINE, Sprite, Progress, Match, Sfx, choose, lock, pick, ready, pauseGame, resumeGame, roster, oppPeer, sendHello };
   render();
 })();

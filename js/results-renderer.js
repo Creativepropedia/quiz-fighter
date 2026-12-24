@@ -64,8 +64,8 @@ function layout(W,H){
  const avail=footerY-stY-5;
  let stage,stats;
  if(portrait){
-  let statH=clamp(Math.round((avail-4)*.45),113,190);
-  if(avail-statH<85)statH=Math.max(99,avail-85);
+  let statH=clamp(Math.round((avail-4)*.51),113,190);
+  if(avail-statH<76)statH=Math.max(107,avail-76);
   stage={x:m,y:stY,w:W-2*m,h:avail-statH-5};
   stats={x:m,y:stY+stage.h+5,w:W-2*m,h:statH};
  }else{
@@ -134,16 +134,19 @@ function stagePanel(c,b,assets,d,p,t,lang,options={}){
  // The stage is not blurred or scaled nonuniformly. A small, tonal veil isolates the sprites.
  R(c,x+2,y+2,w-4,h-4,'rgba(7,10,25,0.21)');
  for(let yy=y+2;yy<y+Math.min(h*.5,65);yy+=3)R(c,x+2,yy,w-4,2,'rgba(7,10,25,0.24)');
- const big=w>290, pad=big?10:5, bw=Math.floor((w-pad*2-8)/2), hx=x+pad;
- R(c,x+2,y+2,w-4,big?25:20,'rgba(8,13,30,.93)');
+ const big=w>290,pad=big?10:5,bw=Math.floor((w-pad*2-8)/2),hx=x+pad;
+ R(c,x+2,y+2,w-4,31,'rgba(8,13,30,.93)');
  text(c,'P1',hx,y+4,1,TEAM[0].light);text(c,'P2',x+w-pad,y+4,1,TEAM[1].light,'right');
  text(c,d.hp[0]+' HP',hx+bw,y+4,1,d.hp[0]===0?'#ff99a8':TEAM[0].light,'right');
  text(c,d.hp[1]+' HP',x+w-pad-bw,y+4,1,d.hp[1]===0?'#ff99a8':TEAM[1].light);
  bar(c,hx,y+12,bw,big?9:7,d.hp[0],0);bar(c,x+w-pad-bw,y+12,bw,big?9:7,d.hp[1],1);
- const z=Math.max(2,Math.min(7,Math.floor((w-24)/(measure(d.title,1).w+2)),Math.floor(h/47)+1));
- const reveal=ease(t/.23),titleY=y+(big?36:26)+Math.round((1-reveal)*-12);
+ // Round win pips and neutral canonical P1:P2 score.
+ for(let i=0;i<2;i++)for(let j=0;j<2;j++){const xx=i===0?hx+j*9:x+w-pad-7-j*9,yy=y+22;const col=d.score?.[i]>j?TEAM[i].edge:'#485a71';pxPoly(c,[[xx+3,yy],[xx+6,yy+3],[xx+3,yy+6],[xx,yy+3]],col);if(d.score?.[i]>j)R(c,xx+2,yy+2,2,2,TEAM[i].light)}
+ text(c,(d.score||[0,0]).join(' : '),x+w/2,y+21,1,'#ffe18c','center');
+ const small=h<145, z=Math.max(1,Math.min(small?2:7,Math.floor((w-20)/(measure(d.title,1).w+4)),Math.floor(h/47)+1));
+ const reveal=ease(t/.23),titleY=y+(small?33:35)+Math.round((1-reveal)*-5);
  const th=z*7, subtitle=lang==='zh'?d.zh:d.en;
- const titleBottom=titleY+th+18,base=y+h-(big?20:18),space=Math.max(30,base-titleBottom-2);
+ const titleBottom=titleY+th+(small?9:18),base=y+h-(big?20:18),space=Math.max(30,base-titleBottom-2);
  const pose0=d.winner===-1?'whiff':d.winner===0?'win':d.hp[0]===0?'ko':'whiff',pose1=d.winner===-1?'whiff':d.winner===1?'win':d.hp[1]===0?'ko':'whiff';
  let cs=[x+w*.28,x+w*.72];
  if(d.winner===0)cs=[x+w*.34,x+w*.78];
@@ -164,76 +167,50 @@ function stagePanel(c,b,assets,d,p,t,lang,options={}){
  R(c,rx+12,titleY-3,ribbonW-25,1,p.edge);R(c,rx+7,titleY+th+4,ribbonW-21,1,p.edge);
  if(t>.015)outlineTitle(c,d.title,x+w/2,titleY,z,p,t,false);
  const sm=measure(subtitle,1),sy=titleY+th+9;
- R(c,x+w/2-sm.w/2-5,sy-2,sm.w+10,sm.h+4,'rgba(7,12,29,.88)');
- text(c,subtitle,x+w/2,sy,1,p.light,'center',{shadow:p.dark});
+ if(!small){R(c,x+w/2-sm.w/2-5,sy-2,sm.w+10,sm.h+4,'rgba(7,12,29,.88)');
+ text(c,subtitle,x+w/2,sy,1,p.light,'center',{shadow:p.dark});}
  // Small status strip at ground, not covering the animation itself.
  let label=d.winner<0?(lang==='zh'?'平局':'DRAW'):(lang==='zh'?'胜者 '+nameOf(assets,d.winner===0?d.left:d.right,lang):'WINNER '+nameOf(assets,d.winner===0?d.left:d.right,lang).toUpperCase());
+ if(d.local!==null&&d.local!==undefined)label=(lang==='zh'?'比分 ':'YOUR SCORE ')+d.score[d.local]+':'+d.score[1-d.local];
  if(measure(label,1).w>w-16)label=d.winner<0?(lang==='zh'?'平局':'DRAW'):(lang==='zh'?'胜者 P'+(d.winner+1):'WINNER P'+(d.winner+1));
  if(t>1.0){const m=measure(label,1);const ww=Math.min(w-8,m.w+12);R(c,x+(w-ww)/2,y+h-17,ww,14,'#0c1223');fitText(c,label,x+w/2,y+h-16,ww-5,1,p.light,'center');}
  c.restore();corners(c,b,p,Math.min(10,w*.04));return bounds;
 }
 function portrait(c,assets,id,b,side){const im=assets.images[id+'/portrait.png'];R(c,b.x,b.y,b.w,b.h,TEAM[side].dark);c.save();c.beginPath();c.rect(b.x+1,b.y+1,b.w-2,b.h-2);c.clip();drawCover(c,im,b.x+1,b.y+1,b.w-2,b.h-2);c.restore();R(c,b.x,b.y,b.w,1,TEAM[side].edge);R(c,b.x,b.y,1,b.h,TEAM[side].edge);}
 function statsPanel(c,b,assets,d,p,t,lang){
- const {x,y,w,h}=b;
- pixelBox(c,b,'#0f182b',p.edge,'#080c17',5);
- const ultra=h<128,headerH=ultra?13:17;R(c,x+3,y+3,w-6,headerH,p.back);
- const label=lang==='zh'?'答题统计':'MATCH STATS';
- text(c,label,x+w/2,y+(ultra?3:5),1,p.light,'center');R(c,x+6,y+headerH+3,w-12,1,p.dark);
- const compact=h<155,cardH=compact?24:37,top=y+(ultra?17:23),mid=x+w/2,cellW=Math.floor((w-14)/2),pad=5;
+ const {x,y,w,h}=b;pixelBox(c,b,'#0f182b',p.edge,'#080c17',4);corners(c,b,p,8);
+ const ultra=h<145,compact=h<157,headerH=ultra?12:15,top=y+headerH+6,cardH=ultra?25:compact?30:39;
+ R(c,x+4,y+3,w-8,headerH,p.back);text(c,lang==='zh'?'答题统计':'MATCH STATS',x+w/2,y+5,1,p.light,'center');
+ const gap=4,cellW=Math.floor((w-12-gap)/2),mid=x+w/2;
  for(let i=0;i<2;i++){
-  let xx=i===0?x+5:mid+2, name=nameOf(assets,i===0?d.left:d.right,lang).toUpperCase();
-  R(c,xx,top,cellW,cardH,'#18233b');R(c,xx,top,cellW,1,TEAM[i].edge);R(c,xx,top,cellW,2,TEAM[i].dark);
-  let pw=compact?19:30,ph=compact?20:30;
-  let room=cellW-pw-7;
-  if(measure(name,1).w<=room){
-   portrait(c,assets,i===0?d.left:d.right,{x:xx+2,y:top+3,w:pw,h:ph},i);
-   const nx=xx+pw+5;text(c,'P'+(i+1),nx,top+4,1,TEAM[i].light);
-   if(d.winner===i&&room>22)star(c,xx+cellW-5,top+6,2,p.light,p.main);
-   text(c,name,nx,top+12,1,'#f1f4fb');
-  }else{
-   // When the thumbnail would force truncation, retain the complete player name instead.
-   text(c,'P'+(i+1),xx+4,top+3,1,TEAM[i].light);
-   if(d.winner===i)star(c,xx+cellW-6,top+6,2,p.light,p.main);
-   if(measure(name,1).w<=cellW-6){text(c,name,xx+cellW/2,top+11,1,'#f1f4fb','center');}
-   else{
-    let words=name.split(' '),first=words.shift(),second=words.join(' ');
-    if(!second){const n=Math.ceil(first.length/2);second=first.slice(n);first=first.slice(0,n);}
-    text(c,first,xx+cellW/2,top+10,1,'#f1f4fb','center');
-    text(c,second,xx+cellW/2,top+17,1,'#f1f4fb','center');
+  const xx=x+6+i*(cellW+gap),id=i?d.right:d.left,name=nameOf(assets,id,lang).toUpperCase(),pw=Math.min(ultra?18:compact?21:29,Math.max(12,cellW*.32|0));
+  R(c,xx,top,cellW,cardH,'#18233b');R(c,xx,top,cellW,2,TEAM[i].edge);
+  portrait(c,assets,id,{x:xx+2,y:top+3,w:pw,h:Math.min(pw,cardH-6)},i);
+  const nx=xx+pw+5,room=Math.max(8,xx+cellW-nx-2);text(c,'P'+(i+1),nx,top+3,1,TEAM[i].light);
+  let lines=[name];if(measure(name,1).w>room){const words=name.split(' ');if(words.length>1){const n=Math.ceil(words.length/2);lines=[words.slice(0,n).join(' '),words.slice(n).join(' ')]}else if(lang==='zh'&&name.length>3){const n=Math.ceil(name.length/2);lines=[name.slice(0,n),name.slice(n)]}}
+  // Always reserve portrait space. Local glyph scaling only, never crop names or stretch sprites.
+  const y0=top+(ultra?10:12),avail=cardH-(y0-top)-1;const step=Math.min(lang==='zh'?11:9,Math.floor(avail/lines.length));
+  lines.forEach((line,j)=>{const m=measure(line,1);c.save();c.translate(nx,y0+j*step);c.scale(Math.min(1,room/Math.max(1,m.w)),Math.min(1,step/Math.max(1,m.h)));text(c,line,0,0,1,'#f1f4fb');c.restore()});
+ }
+ const rowTop=top+cardH+3,streakH=ultra?19:25,streakY=y+h-streakH-4,step=Math.max(7,Math.floor((streakY-rowTop)/5));
+ const rows=lang==='zh'?['局数','答对','正确率','最高连击','剩余 HP']:['ROUNDS','CORRECT','ACCURACY','MAX COMBO','FINAL HP'];
+ const values=d.correct.map((n,i)=>[d.score?.[i]??0,n,n===null||!d.answers[i]?null:Math.round(n/d.answers[i]*100),d.combo[i],d.hp[i]]);
+ for(let j=0;j<5;j++){
+   const yy=rowTop+j*step,rh=step-1,ratio=j===0?1:ease((t-2.18-j*.12)/.55);
+   R(c,x+5,yy,w-10,rh,j%2?'#111c30':'#192640');
+   if(t<1.85+j*.10)continue;
+   const label=rows[j],m=measure(label,1),labelW=m.w,zz=Math.min(1,Math.max(.5,rh/m.h)),valY=yy+(rh-7)/2;
+   c.save();c.translate(mid,yy+(rh-m.h*zz)/2);c.scale(Math.min(zz,(w*.48)/Math.max(1,labelW)),zz);text(c,label,0,0,1,'#c7d0e4','center');c.restore();
+   for(let i=0;i<2;i++){const n=values[i][j]===null?null:Math.round(values[i][j]*ratio);const v=n===null?'--':j===1?n+'/'+d.answers[i]:j===2?n+'%':String(n),space=w*.24-4;
+    const z=rh>=16&&measure(v,2).w<=space?2:1,dim=measure(v,z),sx=Math.min(1,space/Math.max(1,dim.w)),sy=Math.min(1,rh/Math.max(1,dim.h));
+    c.save();c.translate(i===0?x+7:x+w-7,yy+(rh-dim.h*sy)/2);c.scale(sx,sy);text(c,v,0,0,z,TEAM[i].light,i===0?'left':'right');c.restore();
    }
-  }
  }
- const rowTop=top+cardH+(ultra?2:4),streakH=compact?15:25,streakY=y+h-streakH-4;
- const rowSpace=streakY-rowTop,step=Math.max(12,Math.floor(rowSpace/4));
- const rows=lang==='zh'?['答对','正确率','最高连击','剩余 HP']:['CORRECT','ACCURACY','MAX COMBO','HP LEFT'];
- const values=d.correct.map((n,i)=>[n,n===null||!d.answers[i]?null:Math.round(n/d.answers[i]*100),d.combo[i],d.hp[i]]);
- for(let j=0;j<4;j++){
-  let yy=rowTop+j*step,ratio=ease((t-2.18-j*.15)/.55);
-  const valY=yy+Math.max(1,Math.floor((step-7)/2)),labelText=rows[j],labelW=measure(labelText,1).w;
-  R(c,x+5,yy,w-10,step-1,j%2?'#111c30':'#192640');
-  if(t<1.95+j*.13)continue;
-  text(c,labelText,mid,valY-(lang==='zh'?2:0),1,'#c7d0e4','center');
-  const sideSpace=(w-labelW)/2-8;
-  for(let i=0;i<2;i++){
-   let n=values[i][j]===null?null:Math.round(values[i][j]*ratio);
-   let s=n===null?'--':j===0?n+'/'+d.answers[i]:j===1?n+'%':String(n);
-   const z=step>=17&&measure(s,2).w<=sideSpace?2:1;
-   const xx=i===0?x+7:x+w-7;
-   text(c,s,xx,yy+Math.round((step-7*z)/2),z,t<2.18+j*.15?'#66738a':TEAM[i].light,i===0?'left':'right');
-  }
-  if(j===1) { // small accurate comparison indicators, kept inside the metric row
-   const max=Math.max(8,sideSpace-5),len0=Math.round(max*(values[0][1]||0)*ratio/100),len1=Math.round(max*(values[1][1]||0)*ratio/100);
-   if(step>=19){R(c,x+7,yy+step-3,len0,1,TEAM[0].edge);R(c,x+w-7-len1,yy+step-3,len1,1,TEAM[1].edge);}
-  }
+ R(c,x+5,streakY,w-10,streakH,p.back);R(c,x+5,streakY,w-10,1,p.edge);
+ if(t>2.55){const title=lang==='zh'?'双方连胜':'WIN STREAK';c.save();c.translate(mid,streakY+2);c.scale(1,Math.min(1,(streakH-11)/measure(title,1).h));text(c,title,0,0,1,p.light,'center');c.restore();
+  for(let i=0;i<2;i++){const before=d.streakBefore?.[i],after=t>2.9?d.streakAfter?.[i]:before;const txt='P'+(i+1)+' '+(before??'--')+' > '+(after??'--');const m=measure(txt,1),room=(w-14)/2;
+   c.save();c.translate(i===0?x+7:x+w-7,streakY+streakH-8);c.scale(Math.min(1,room/Math.max(1,m.w)),1);text(c,txt,0,0,1,TEAM[i].light,i===0?'left':'right');c.restore();}
  }
- const sy=streakY;
- R(c,x+5,sy,w-10,streakH,p.back);R(c,x+5,sy,w-10,1,p.edge);
- if(t>2.75){const label=d.spectator?(lang==='zh'?'老师观战':'SPECTATOR'):(lang==='zh'?'你的连胜':'YOUR WIN STREAK'),yy=sy+Math.round((streakH-measure(label,1).h)/2);
-  const zz=compact?1:2;let n=Math.round(d.streak*ease((t-2.75)/.65));
-  emblem(c,x+8,sy+2,p,d.id,1);text(c,label,x+25,yy,1,p.light);
-  if(!d.spectator)text(c,n,x+w-9,sy+Math.round((streakH-7*zz)/2),zz,p.light,'right');
- }
- corners(c,b,p,8);
 }
 function button(c,b,textLabel,primary,p,t){
  const bounce=ease((t-3.0)/.35);
@@ -269,5 +246,11 @@ function render(c,W,H,caseId,t,lang,assets){
  }
  return {layout:L,stageBounds,phase:t<1.77?'outcome':t<3.25?'stats-in':'complete',case:d.id};
 }
-root.MBResults={DURATION,P,configure,render,layout,measure};
+function roundBanner(c,W,H,d){
+ c.clearRect(0,0,W,H);const p=P[d.kind]||P.win,z=Math.max(1,Math.min(7,Math.floor((W-18)/(measure(d.title,1).w+4)),Math.floor((H-25)/8)));
+ const ty=Math.max(4,Math.round((H-z*7-17)/2)),h=z*7;
+ R(c,1,ty-4,W-2,h+21,'rgba(7,10,24,.90)');R(c,1,ty-4,W-2,2,p.dark);R(c,1,ty+h+15,W-2,2,p.edge);
+ outlineTitle(c,d.title,W/2,ty,z,p,.9,false);fitText(c,d.sub||'',W/2,ty+h+8,W-12,1,p.light,'center');
+}
+root.MBResults={DURATION,P,configure,render,layout,measure,roundBanner};
 })(typeof module==='object'?module.exports:window);

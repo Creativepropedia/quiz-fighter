@@ -29,6 +29,6 @@ let questionVersionWarned = false;
 function warnQuestionVersion() {
   if (questionVersionWarned) return;
   questionVersionWarned = true;
-  alert(S.lang === 'zh' ? '题库版本不一致。请所有玩家和老师刷新游戏，使用同一最新版后重新进房。' : 'Question-bank versions differ. All players and the teacher should refresh to the latest game and rejoin.');
+  alert(S.lang === 'zh' ? '题库或游戏版本不一致。请所有玩家和老师刷新游戏，使用同一最新版后重新进房。' : 'Question-bank or game versions differ. All players and the teacher should refresh to the latest game and rejoin.');
 }
 function go(screen) { S.screen = screen; render(); }

@@ -36,7 +36,7 @@ const Sfx = (() => {
   const BGM_FILE = 'audio/bgm/battle.mp3';
   const MENU_TRACKS=['01-neon-bazaar','02-market-rush','03-midnight-circuit'].map(n=>'audio/menu/'+n+'.mp3');
   const UI_FILES=Object.freeze(Object.fromEntries(['click','mode','pick','ready','cancel','shutter','vs-boom','fight-impact'].map(n=>[n,'audio/ui/'+n+'.mp3'])));
-  const ANNOUNCER_FILES={ready:'audio/announcer/ready.mp3',fight:'audio/announcer/fight.mp3'};
+  const ANNOUNCER_FILES=Object.fromEntries(['ready','fight','round-one','round-two','final-round','match-point','perfect','double-perfect','p1-wins','p2-wins','you-win','you-lose'].map(n=>[n,'audio/announcer/'+n+'.mp3']));
   let menuIndex=0,musicFamily='',musicEpoch=0;
   const openingAudio={ui:{},announcer:{}};
   const clamp = n => Math.max(0,Math.min(1,Number(n)||0));
@@ -148,7 +148,7 @@ const Sfx = (() => {
         if(delay>5)return; // guard only against pathological repeated calls, not normal dialogue
         introVoiceUntil=now+delay+duration+.075;
       }else if(name==='win'){
-        delay=.85; // let the new brass fanfare make its opening impact before the character voice
+        delay=Math.max(.85,Number(options.delay)||0); // let the new brass fanfare make its opening impact before the character voice
       }else if(name==='defeat'){
         delay=Math.max(0,Number(options.delay)||0);
       }
@@ -316,17 +316,17 @@ const Sfx = (() => {
       return true;
     }catch(_){return false;}
   }
-  function playAnnouncer(name){
+  function playAnnouncer(name,delay=0,outcome=false){
     if(muted||voiceVolume===0||document.hidden||paused||!ANNOUNCER_FILES[name])return false;
     try{
       if(!ensureContext()||ctx.state!=='running')return false;
       const f=url(ANNOUNCER_FILES[name]),buffer=decoded.get(f);
       if(!buffer){loadSample(f);return false;}
       // Preserve the original Clifford export. Skip only near-silent lead-in so READY fits its existing 600ms window.
-      const offset=name==='ready'?.17:.025,duration=name==='ready'?.70:.85;
-      playBuffer(buffer,.94,voiceBus,0,'announcer',false,duration,offset);
+      const offset=name==='ready'?.17:name==='fight'?.025:0,duration=name==='ready'?.70:name==='fight'?.85:buffer.duration;
+      playBuffer(buffer,.94,voiceBus,delay,'announcer',outcome,duration,offset);
       openingAudio.announcer[name]=(openingAudio.announcer[name]||0)+1;
-      duck(900);return true;
+      duck(Math.max(900,(delay+duration)*1000+150));return true;
     }catch(_){return false;}
   }
   const wording = {
@@ -448,10 +448,26 @@ const Sfx = (() => {
       }
       return {kind,sfxEnd,voiceEnd};
     },
+    // V7.4 final match: local perspective determines cue, no simultaneous annoucer/character speech.
+    playMatchOutcome(winner,loser,{kind='win',cue,double=false}={}){
+      cancelOutcome();resultPlays[kind]++;
+      let end=0,played=false,file=kind==='win'?VICTORY_FILE:RESULT_FILES[kind];
+      if(!muted&&!document.hidden&&!paused&&sfxVolume>0&&ensureContext()&&ctx.state==='running'){
+        const b=decoded.get(url(file));if(b){playBuffer(b,.48,sfxBus,0,null,true);played=true;end=b.duration;duck(Math.min(5000,end*1000+150))}else loadSample(url(file));
+      }
+      let at=.16;
+      const call=n=>{if(playAnnouncer(n,at,true)){at+= (decoded.get(url(ANNOUNCER_FILES[n]))?.duration||1.4)+.13}};
+      if(double)call('double-perfect');call(cue);
+      // Keep the two original character lines; put them AFTER the announcer and each other.
+      const voiceEnd=playVoice('win',winner,{delay:Math.max(at+.12,1)})||at;
+      playVoice('defeat',loser,{delay:Math.max(end,voiceEnd,at)+.25});
+      lastResultCue={kind,file,played,cue,double,winner:winner?.id||null,loser:loser?.id||null,at:Date.now()};
+      return {kind,sfxEnd:end,voiceEnd};
+    },
     async resultsAudit() {
       const files={win:VICTORY_FILE,...RESULT_FILES};
       const ready=Object.fromEntries(await Promise.all(Object.entries(files).map(async ([k,f])=>{const b=await loadSample(url(f));return [k,{file:f,ready:!!b,seconds:b?.duration||0}]})));
-      return {version:'7.3.0',files:ready,plays:{...resultPlays},last:lastResultCue};
+      return {version:'7.4.0',files:ready,plays:{...resultPlays},last:lastResultCue};
     },
     async victoryAudit() {
       const buffer=await loadSample(url(VICTORY_FILE));
