@@ -42,7 +42,9 @@
  const images=new Map();const MAX_IMAGES=2;
  const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
  let current=null,roundRef=null,roundChars='',wanted=null,pending=false,token=0,frame=0,drawn=0,fault=null,preloadFault=null;
- let origin=performance.now(),lastState=0,size={w:0,h:0,ground:0},paintKey='',raf=0,watchId=0;
+ let origin=performance.now(),lastState=0,size={w:0,h:0,ground:0},paintKey='',raf=0,watchId=0,dirty=true,lastFoot='',geometryReads=0;
+ const covered=()=>fight.dataset.mb73Result==='1';
+ const visible=()=>!fight.hidden&&!document.hidden&&!covered();
  function trim(){for(const id of images.keys()){if(images.size<=MAX_IMAGES)break;if(id!==wanted&&id!==current?.id)images.delete(id)}}
  function get(id){
   if(images.has(id)){const p=images.get(id);images.delete(id);images.set(id,p);return p}
@@ -63,9 +65,11 @@
   st.style.removeProperty('--arena-label');label.classList.remove('show');paintKey='';
  }
  function paint(){
-  if(!current?.im||fight.hidden||!ctx||!g||!ambient)return false;
-  const r=st.getBoundingClientRect(),w=Math.round(r.width),h=Math.round(r.height);if(w<2||h<2)return false;
-  const foot=parseFloat(st.style.getPropertyValue('--mb-portrait-foot'))||Math.round(h*.13);
+  if(!current?.im||!visible()||!ctx||!g||!ambient)return false;
+  const footValue=st.style.getPropertyValue('--mb-portrait-foot');
+  if(!dirty&&paintKey&&footValue===lastFoot)return true;
+  dirty=false;lastFoot=footValue;geometryReads++;const r=st.getBoundingClientRect(),w=Math.round(r.width),h=Math.round(r.height);if(w<2||h<2){dirty=true;return false;}
+  const foot=parseFloat(footValue)||Math.round(h*.13);
   const ground=Math.round(Math.min(h*.28,Math.max(h*.13,portrait.matches?foot+10:h*.15)));
   const key=[current.id,w,h,ground].join(':');if(paintKey===key)return true;
   size={w,h,ground};const sky=h-ground;
@@ -91,12 +95,12 @@
  }
 
  function loop(now){
-  raf=0;if(fight.hidden||document.hidden||!current||!st.dataset.arena)return;
+  raf=0;if(!visible()||!current||!st.dataset.arena)return;
   raf=requestAnimationFrame(loop);
   if(now-lastState<33)return;lastState=now;
   const S=window.__game?.S;
   const paused=!!S?.paused;
-  st.dataset.arenaPaused=paused?'1':'0';
+  const pausedValue=paused?'1':'0';if(st.dataset.arenaPaused!==pausedValue)st.dataset.arenaPaused=pausedValue;
   const finisher=!!st.querySelector('.fighter[data-pose="special"]');
   const v=finisher?'1':'0';if(st.dataset.arenaFinisher!==v)st.dataset.arenaFinisher=v;
   if(S?.openingCountdownAt!=null||!S?.intro)label.classList.remove('show');
@@ -130,13 +134,13 @@
 
   ctx.globalAlpha=1;frame++;
  }
- function runFrames(){if(!raf&&!fight.hidden&&!document.hidden&&current&&st.dataset.arena)raf=requestAnimationFrame(loop)}
+ function runFrames(){if(!raf&&visible()&&current&&st.dataset.arena)raf=requestAnimationFrame(loop)}
  function stopFrames(){if(raf)cancelAnimationFrame(raf);raf=0}
  function clearRound(){
   token++;pending=false;roundRef=null;roundChars='';wanted=null;current=null;stopFrames();hideSurface();
   // Release backing canvases when not in battle; keep at most two decoded assets for rematch.
   for(const c of [art,floor,motes]){c.width=1;c.height=1}
-  size={w:0,h:0,ground:0};trim();
+  size={w:0,h:0,ground:0};dirty=true;trim();
  }
  function ids(game){return ['L','R'].map(t=>game.CHARS[game.S.chars[t]]?.id||'')}
  function activate(deck,chars,id){
@@ -163,6 +167,7 @@
   if(!game.Arena)game.Arena=api;
   const S=game.S;
   if(!fight.hidden&&S.screen==='fight'&&S.phase!=='idle'){
+   if(covered()){stopFrames();return}
    if(roundRef!==S.order||roundChars!==ids(game).join('|')){
     const chars=ids(game),id=S.match?.arena||pickFor(S.order,chars);if(id&&current?.id===id){roundRef=S.order;roundChars=chars.join('|');safePaint();runFrames()}else if(id)activate(S.order,chars,id);
    }else if(current){safePaint();runFrames()}
@@ -180,6 +185,7 @@
  }
  function guardedCheck(){try{check()}catch(e){fault=String(e);clearRound();console.warn('[Money Battle Arena]',fault)}}
  function screenChanged(){
+  dirty=true;if(covered())stopFrames();
   guardedCheck();
   if(!fight.hidden||!select.hidden){if(!watchId)watchId=setInterval(guardedCheck,150)}
   else if(watchId){clearInterval(watchId);watchId=0}
@@ -187,14 +193,14 @@
  const api=Object.freeze({version:VERSION,scenes,pickFor,
   audit:()=>({version:VERSION,scene:current?.id||null,expected:wanted,pending,fallback:!!wanted&&!st.dataset.arena,
    dimensions:{...size},frame,drawn,active:!!st.dataset.arena,asset:current?.im?[current.im.naturalWidth,current.im.naturalHeight]:null,
-   cached:images.size,reducedMotion:reduced.matches,fault,preloadFault})});
+   cached:images.size,covered:covered(),drawing:!!raf,geometryReads,reducedMotion:reduced.matches,fault,preloadFault})});
  window.MoneyBattleArena=api;
- const observer=new MutationObserver(screenChanged);observer.observe(fight,{attributes:true,attributeFilter:['hidden']});observer.observe(select,{attributes:true,attributeFilter:['hidden']});
- if(typeof ResizeObserver==='function'){const ro=new ResizeObserver(()=>{if(safePaint())runFrames()});ro.observe(st)}
- addEventListener('resize',()=>{if(safePaint())runFrames()},{passive:true});
+ let lastVisibility='';const observer=new MutationObserver(()=>{const key=[fight.hidden,select.hidden,covered()].join('|');if(key!==lastVisibility){lastVisibility=key;screenChanged()}});observer.observe(fight,{attributes:true,attributeFilter:['hidden','data-mb73-result']});observer.observe(select,{attributes:true,attributeFilter:['hidden']});
+ if(typeof ResizeObserver==='function'){const ro=new ResizeObserver(()=>{dirty=true;if(safePaint())runFrames()});ro.observe(st)}
+ addEventListener('resize',()=>{dirty=true;if(safePaint())runFrames()},{passive:true});
  document.addEventListener('visibilitychange',()=>{if(document.hidden)stopFrames();else{guardedCheck();runFrames()}});
  addEventListener('pageshow',screenChanged);
- screenChanged();
+ lastVisibility=[fight.hidden,select.hidden,covered()].join('|');screenChanged();
  // Boot loads roster asynchronously. Attach the optional diagnostic without changing the existing API.
  let n=0;const attachTimer=setInterval(()=>{if(window.__game){if(!window.__game.Arena)window.__game.Arena=api;clearInterval(attachTimer)}else if(++n>=100)clearInterval(attachTimer)},100);
 })();

@@ -42,11 +42,12 @@
    // Wait for settled selection. VS sheets first, then existing asset warmers.
    warmTimer=setTimeout(async()=>{
      if(token!==warmToken||g.S.screen!=='select'||document.hidden)return;
-     prepares++;await Promise.all(roles.map(load));if(initial||token!==warmToken||g.S.screen!=='select')return;
+     prepares++;await Promise.all(roles.map(load));if(token!==warmToken||g.S.screen!=='select')return;
      for(const c of [...new Set(roles.filter(Boolean))]){
        if(token!==warmToken||g.S.screen!=='select')break;
        // Only two selected roles, not the whole roster; no blocking gameplay or network.
-       await Promise.allSettled([g.Sprite.preload(c),g.Sfx.preload(c)]);
+       const valid=()=>token===warmToken&&g.S.screen==='select'&&!document.hidden;
+       await Promise.allSettled([g.Sprite.preload(c,{valid}),g.Sfx.preload(c,{valid})]);
      }
    },initial?850:240);
  }

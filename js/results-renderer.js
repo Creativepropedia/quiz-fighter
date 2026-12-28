@@ -15,10 +15,13 @@ const path=(c,pts,col)=>{c.fillStyle=col;c.beginPath();for(let i=0;i<pts.length;
 const pxPoly=(c,pts,col)=>{const ys=pts.map(a=>a[1]);for(let y=Math.ceil(Math.min(...ys));y<=Math.floor(Math.max(...ys));y++){const xs=[];for(let i=0;i<pts.length;i++){const a=pts[i],b=pts[(i+1)%pts.length];if((a[1]<=y&&b[1]>y)||(b[1]<=y&&a[1]>y))xs.push(a[0]+(y-a[1])*(b[0]-a[0])/(b[1]-a[1]));}xs.sort((a,b)=>a-b);for(let i=0;i+1<xs.length;i+=2)R(c,Math.ceil(xs[i]),y,Math.floor(xs[i+1])-Math.ceil(xs[i])+1,1,col);}};
 const hash=(i,k=0)=>{let v=Math.sin(i*127.1+k*311.7+64.31)*43758.5453123;return v-Math.floor(v);};
 let glyphs;
-function configure(g){glyphs=g;}
+const measureCache=new Map(),cellCache=new Map(),backdropCache=new Map();
+function cacheRead(map,key){if(!map.has(key))return null;const v=map.get(key);map.delete(key);map.set(key,v);return v;}
+function cacheWrite(map,key,value,limit){map.set(key,value);while(map.size>limit)map.delete(map.keys().next().value);return value;}
+function configure(g){glyphs=g;measureCache.clear();cellCache.clear();backdropCache.clear();}
 function glyph(ch){return glyphs.han[ch]||glyphs.latin[ch.toUpperCase()]||glyphs.latin[ch]||glyphs.latin['?'];}
-function measure(s,z=1){let w=0,h=7*z;for(const ch of String(s)){if(ch===' '){w+=3*z;continue;}const g=glyph(ch),isHan=!!glyphs.han[ch],k=isHan?Math.max(1,Math.round(z*.65)):z;w+=(g[0].length+1)*k;h=Math.max(h,g.length*k);}return {w:Math.max(0,w-z),h};}
-function cells(s,z,slant=0){let a=[],w=0;const h=measure(s,z).h;for(const ch of String(s)){if(ch===' '){w+=3*z;continue;}const g=glyph(ch),k=glyphs.han[ch]?Math.max(1,Math.round(z*.65)):z;for(let j=0;j<g.length;j++)for(let i=0;i<g[j].length;i++)if(g[j][i]==='#')a.push([w+i*k+Math.floor((g.length-1-j)*slant/g.length),Math.floor((h-g.length*k)/2)+j*k,k,j/(g.length-1)]);w+=(g[0].length+1)*k;}return {a,w:Math.max(0,w-z)+slant,h};}
+function measure(s,z=1){const key=z+'|'+s,hit=cacheRead(measureCache,key);if(hit)return hit;let w=0,h=7*z;for(const ch of String(s)){if(ch===' '){w+=3*z;continue;}const g=glyph(ch),isHan=!!glyphs.han[ch],k=isHan?Math.max(1,Math.round(z*.65)):z;w+=(g[0].length+1)*k;h=Math.max(h,g.length*k);}return cacheWrite(measureCache,key,{w:Math.max(0,w-z),h},256);}
+function cells(s,z,slant=0){const key=z+'|'+slant+'|'+s,hit=cacheRead(cellCache,key);if(hit)return hit;let a=[],w=0;const h=measure(s,z).h;for(const ch of String(s)){if(ch===' '){w+=3*z;continue;}const g=glyph(ch),k=glyphs.han[ch]?Math.max(1,Math.round(z*.65)):z;for(let j=0;j<g.length;j++)for(let i=0;i<g[j].length;i++)if(g[j][i]==='#')a.push([w+i*k+Math.floor((g.length-1-j)*slant/g.length),Math.floor((h-g.length*k)/2)+j*k,k,j/(g.length-1)]);w+=(g[0].length+1)*k;}return cacheWrite(cellCache,key,{a,w:Math.max(0,w-z)+slant,h},256);}
 function text(c,s,x,y,z=1,col='#e8edf7',align='left',opts={}){
  const m=cells(s,z,opts.slant||0);let ox=align==='center'?x-m.w/2:align==='right'?x-m.w:x;ox=ir(ox);y=ir(y);
  if(opts.outline)for(const [a,b,k] of m.a)R(c,ox+a-1,y+b-1,k+2,k+2,opts.outline);
@@ -56,6 +59,20 @@ function corners(c,b,p,n=9){
 function gridBackdrop(c,W,H,p){R(c,0,0,W,H,'#0a101f');for(let y=0;y<H;y+=5)R(c,0,y,W,1,y%15===0?'#141c30':'#101729');
  for(let x=-H;x<W;x+=36)pxPoly(c,[[x,0],[x+1,0],[x+H+1,H],[x+H,H]],'#171f33');
  const band=24;R(c,0,0,W,band,'#10192d');R(c,0,band-1,W,1,'#38465b');R(c,0,H-2,W,2,p.dark);
+}
+// The opaque pixel grid is static across the entire result animation.
+ // Reuse exact native-resolution pixels; never reduce logical size or remove any effect.
+function cachedBackdrop(c,W,H,p){
+ const key=W+'x'+H+'|'+p.dark;
+ if(typeof document==='undefined'||!Number.isInteger(W)||!Number.isInteger(H)||W*H>800000){gridBackdrop(c,W,H,p);return}
+ let im=cacheRead(backdropCache,key);
+ if(!im){
+  try{im=document.createElement('canvas');im.width=W;im.height=H;
+   const g=im.getContext('2d',{alpha:false});if(!g)throw Error('canvas');
+   gridBackdrop(g,W,H,p);cacheWrite(backdropCache,key,im,2);
+  }catch(_){gridBackdrop(c,W,H,p);return}
+ }
+ c.drawImage(im,0,0);
 }
 function layout(W,H){
  const portrait=H>W*1.14,wide=H<=225&&!portrait,m=portrait?5:wide?5:9;
@@ -231,7 +248,7 @@ function footerSlots(f,d){
 }
 function render(c,W,H,caseId,t,lang,assets,options={}){
  const d=caseId,p=P[d.palette]||P.win;t=clamp(t,0,DURATION-1/240);
- c.imageSmoothingEnabled=false;gridBackdrop(c,W,H,p);const L=layout(W,H),q=ease((t-1.77)/.48),b=mixRect(L.initial,L.stage,q);
+ c.imageSmoothingEnabled=false;cachedBackdrop(c,W,H,p);const L=layout(W,H),q=ease((t-1.77)/.48),b=mixRect(L.initial,L.stage,q);
  const topH=L.portrait?19:L.wide?18:24;
  // Useful game title / result section; no decorative numbering.
  fitText(c,'MONEY BATTLE',L.m+1,L.wide?5:L.portrait?5:7,Math.floor(W*.59),L.wide||L.portrait?1:2,'#d5e1f2','left');

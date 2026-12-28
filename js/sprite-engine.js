@@ -114,24 +114,30 @@ const Sprite = (() => {
       console.table(rows); return rows;
     },
     // 只预加载这个角色的动作图（开战倒数时调用）
-    preload(c) {
-      if (!c.sprite) return Promise.resolve();
-      if(preloadPromises.has(c))return preloadPromises.get(c);
+    preload(c,options=null) {
+      if (!c?.sprite) return Promise.resolve();
+      const valid=typeof options?.valid==='function'?options.valid:null;
+      const existing=preloadPromises.get(c);
+      // A confirmed battle upgrades speculative work; only obsolete queued work can stop.
+      if(existing){if(!valid)existing.valid=null;else if(existing.valid)existing.valid=valid;return existing.promise}
       const first=['intro','idle','punch','kick'].map(k=>c.sprite.actions[k]?.file).filter(Boolean);
       const files = [...new Set([...first,...Object.values(c.sprite.actions).map(a => a.file)])];
-      // Fetch sequential batches of three: no 20-image stampede on final confirmation.
+      const record={valid,promise:null};
       const pending=(async()=>{
         let ok=true;
         for(let n=0;n<files.length;n+=3){
+          if(record.valid&&!record.valid()){ok=false;break}
           const batch=await Promise.all(files.slice(n,n+3).map(f=>new Promise(r=>{
             const i=new Image();i.decoding='async';i.onload=()=>r(true);i.onerror=()=>r(false);i.src=url(c,f);
           })));
           if(batch.includes(false))ok=false;
         }
-        await prepareDraw(c);
-        if(!ok)preloadPromises.delete(c);
+        if(!record.valid||record.valid())await prepareDraw(c);
+        else ok=false;
+        if(!ok&&preloadPromises.get(c)===record)preloadPromises.delete(c);
       })();
-      preloadPromises.set(c,pending);return pending;
+      record.promise=pending;preloadPromises.set(c,record);return pending;
     },
+
   };
 })();

@@ -2,10 +2,14 @@
 function renderTimers() {
   for (const t of TEAMS) {
     const el = $('#timer-' + t), team = S.teams[t];
-    if (S.phase === 'idle') { el.textContent = CONFIG.TIME; el.className = 'teamTimer'; continue; }
-    if (!viewer(t)) { el.textContent = `${Math.min(team.answered, S.order.length)}/${S.order.length}`; el.className = 'teamTimer paused'; continue; }
-    if (team.status === 'active') { el.textContent = team.remaining; el.className = 'teamTimer' + (team.remaining <= 5 ? ' low' : ''); }
-    else { el.textContent = team.status === 'done' ? 'DONE' : team.result === 'correct' ? '✓' : team.result === 'wrong' ? '×' : '—'; el.className = 'teamTimer paused'; }
+    let text,cls;
+    if (S.phase === 'idle') { text=CONFIG.TIME; cls='teamTimer'; }
+    else if (!viewer(t)) { text=`${Math.min(team.answered, S.order.length)}/${S.order.length}`; cls='teamTimer paused'; }
+    else if (team.status === 'active') { text=team.remaining; cls='teamTimer' + (team.remaining <= 5 ? ' low' : ''); }
+    else { text=team.status === 'done' ? 'DONE' : team.result === 'correct' ? '✓' : team.result === 'wrong' ? '×' : '—'; cls='teamTimer paused'; }
+    // Presentation only. The original 100ms quiz tick, deadlines and networking stay untouched.
+    if(el.textContent!==String(text))el.textContent=text;
+    if(el.className!==cls)el.className=cls;
   }
 }
 function renderHP() {
@@ -138,7 +142,7 @@ function render() {
     $('#joinBtn').textContent = S.spectator ? L.specBtn : L.joinBtn;
     $('#joinHint').textContent = ONLINE.SUPABASE_URL ? L.hintOn : L.hintOff;
   }
-  const pr = Progress.get(); $('#streakInfo').textContent = L.streakInfo(pr.streak, pr.best); $('#guestHint').textContent = Store.isLoggedIn() ? '' : L.guestHint; $('#muteBtn').textContent = Sfx.muted() ? L.soundOff : L.soundOn;
+  const pr = Progress.get(); mb71Text($('#streakInfo'), L.streakInfo(pr.streak, pr.best)); mb71Text($('#guestHint'), Store.isLoggedIn() ? '' : L.guestHint); mb71Text($('#muteBtn'), Sfx.muted() ? L.soundOff : L.soundOn);
   if (S.screen === 'select') renderSelect();
   if(S.screen==='fight'||mb71LastRenderScene==='fight'||mb71LastRenderScene===null)renderFight();
   RoomAccess.refreshUI();
@@ -148,6 +152,7 @@ function render() {
   try { window.MoneyBattleHUD?.refresh(); } catch (_) {}
   // V7.1: cosmetic observer only; no game state changes or waits.
   try { window.MoneyBattleArcade?.sync(); } catch (_) {}
+  try { window.MoneyBattleVFX?.sync?.(); } catch (_) {}
   // V7.3: optional end-of-match layer; original result UI remains the fallback.
   try { window.MoneyBattleResults?.sync(); } catch (_) {}
   try { window.MoneyBattleLearning?.sync(); } catch (_) {}

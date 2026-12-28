@@ -4,40 +4,65 @@
  'use strict';
  if(typeof window==='undefined'||typeof document==='undefined')return;
  const fallback=window.MoneyBattleVFX;
- if(fallback?.version==='5.1.2-mobile')return;
+ if(fallback?.version==='8.3.1')return;
  const M=window.MoneyBattleVFXAssets;if(!M||!M.assets||!M.roles)return;
- const VERSION='5.1.2-mobile', ASSET_VERSION='5.1', MAX_EVENTS=8, MAX_PIXELS=610000, MAX_CACHE=25000000, MAX_LOAD=3;
+ const VERSION='8.3.1', ASSET_VERSION='5.1', MAX_EVENTS=8, MAX_PIXELS=610000, MAX_CACHE=10000000, MAX_LOAD=3;
  const clamp=(n,a,b)=>Math.max(a,Math.min(b,n)), mix=(a,b,t)=>a+(b-a)*t, ease=t=>1-(1-clamp(t,0,1))**2;
  const aliases={'abacus-master':'budget-queen','budget-bear':'greedy-bear'};
  function idOf(c){let id=String(c?.id??c??'').trim().toLowerCase().replace(/[ ._]+/g,'-');return aliases[id]||id}
  const motion=()=>{try{return !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches}catch{return false}};
  // Mobile-only safe composition. Fit a complete source frame, preserving
  // aspect ratio, mirror orientation, original atlas/frame and contact timing.
- const mobile=()=>{try{return !!window.matchMedia?.('(max-width: 820px), (max-height: 520px)').matches}catch{return false}};
+ const mobileQuery=window.matchMedia?.('(max-width: 820px), (max-height: 520px)');
+ const mobile=()=>!!mobileQuery?.matches;
  function safeFrame(W,H,x,y,w,h,ox,oy,dir,angle){
   const px=Math.min(12,W*.035),py=Math.min(8,H*.035),cs=Math.cos(angle),sn=Math.sin(angle);
-  const corners=[[-w*ox,-h*oy],[w*(1-ox),-h*oy],[-w*ox,h*(1-oy)],[w*(1-ox),h*(1-oy)]].map(([u,v])=>[dir*(u*cs-v*sn),u*sn+v*cs]);
-  const minX=Math.min(...corners.map(a=>a[0])),maxX=Math.max(...corners.map(a=>a[0])),minY=Math.min(...corners.map(a=>a[1])),maxY=Math.max(...corners.map(a=>a[1]));
+  // Exact rotated bounds, without allocating four corner arrays per layer.
+  const x0=-w*ox,x1=w*(1-ox),y0=-h*oy,y1=h*(1-oy);
+  const ax=dir*cs,bx=-dir*sn,ay=sn,by=cs;
+  const minX=Math.min(ax*x0,ax*x1)+Math.min(bx*y0,bx*y1),maxX=Math.max(ax*x0,ax*x1)+Math.max(bx*y0,bx*y1);
+  const minY=Math.min(ay*x0,ay*x1)+Math.min(by*y0,by*y1),maxY=Math.max(ay*x0,ay*x1)+Math.max(by*y0,by*y1);
   const k=Math.min(1,(W-2*px)/Math.max(1,maxX-minX),(H-2*py)/Math.max(1,maxY-minY));
   return {w:w*k,h:h*k,x:clamp(x,px-minX*k,W-px-maxX*k),y:clamp(y,py-minY*k,H-py-maxY*k)};
  }
- const records=new Map(), queue=[],roleLoads=new Map();let loading=0,stamp=0,enabled=true,uiEnabled=true,normalEnabled=true;
- const common=Object.keys(M.assets).filter(k=>k.startsWith('common/'));
- const arts=Object.keys(M.assets).filter(k=>k.endsWith('/art')||/\/(punch-art|kick-art|normal-contact)$/.test(k)&&k.startsWith('characters/'));
- const pinned=arts.filter(k=>k.endsWith('/art'));
- function assetPixels(key){const a=M.assets[key];return a.w*a.h*a.cols*Math.ceil(a.n/a.cols)}
- function prune(){
-  let total=0;for(const [k,v] of records)if(v.state==='ready')total+=assetPixels(k);
-  if(total<=MAX_CACHE)return;
-  const active=new Set(events.map(e=>e.role));
-  const candidates=[...records].filter(([k,r])=>r.state==='ready'&&!common.includes(k)&&!pinned.includes(k)&&!active.has(k.split('/')[1])&&!selected.has(k.split('/')[1])&&!roleLoads.has(k.split('/')[1])).sort((a,b)=>a[1].touch-b[1].touch);
-  for(const [k,r] of candidates){if(total<=MAX_CACHE)break;total-=assetPixels(k);records.delete(k);r.img=null;}
+ const records=new Map(), queue=[],roleLoads=new Map();
+ let loading=0,stamp=0,enabled=true,uiEnabled=true,normalEnabled=true,evicted=0,cancelled=0,peakPixels=0;
+ const common=Object.keys(M.assets).filter(k=>k.startsWith('common/')),commonSet=new Set(common);
+ const pixels=Object.fromEntries(Object.entries(M.assets).map(([k,a])=>[k,a.w*a.h*a.cols*Math.ceil(a.n/a.cols)]));
+ const roleForKey=k=>k.startsWith('characters/')?k.split('/')[1]:'';
+ const assetPixels=key=>pixels[key]||0;
+ function residentPixels(){let total=0;for(const [k,v] of records)if(v.state==='ready')total+=assetPixels(k);return total}
+ function protectedKeys(){
+  const ids=new Set([...selected,...events.map(e=>e.role),...roleLoads.keys()]);
+  return new Set([...common,...[...ids].flatMap(roleKeys)]);
  }
- function request(key,urgent=false){
+ function cacheBudget(protectedSet=protectedKeys()){return Math.max(MAX_CACHE,[...protectedSet].reduce((n,k)=>n+assetPixels(k),0))}
+ function prune(){
+  const protectedSet=protectedKeys(),budget=cacheBudget(protectedSet);
+  let total=residentPixels();peakPixels=Math.max(peakPixels,total);
+  if(total<=budget)return;
+  const candidates=[...records].filter(([k,r])=>r.state==='ready'&&!protectedSet.has(k)).sort((a,b)=>a[1].touch-b[1].touch);
+  for(const [k,r] of candidates){if(total<=budget)break;total-=assetPixels(k);records.delete(k);r.img=null;evicted++}
+ }
+ function request(key,urgent=false,speculative=false){
   if(!M.assets[key])return Promise.resolve(false);
-  if(records.has(key)){const r=records.get(key);r.touch=++stamp;if(urgent&&r.state==='queued'){const i=queue.indexOf(key);if(i>=0){queue.splice(i,1);queue.unshift(key)}}return r.promise}
-  let done;const r={state:'queued',img:null,touch:++stamp,promise:new Promise(resolve=>done=resolve),done};
-  records.set(key,r);urgent?queue.unshift(key):queue.push(key);pump();return r.promise;
+  const priority=urgent?3:commonSet.has(key)?2:1;
+  if(records.has(key)){
+   const r=records.get(key);r.touch=++stamp;r.priority=Math.max(r.priority,priority);
+   if(!speculative)r.speculative=false;
+   if(r.state==='queued')queue.sort((a,b)=>records.get(b).priority-records.get(a).priority);
+   return r.promise;
+  }
+  let done;const r={state:'queued',img:null,touch:++stamp,priority,speculative,promise:new Promise(resolve=>done=resolve),done};
+  records.set(key,r);queue.push(key);queue.sort((a,b)=>records.get(b).priority-records.get(a).priority);pump();return r.promise;
+ }
+ function cancelStale(){
+  for(let i=queue.length-1;i>=0;i--){
+   const k=queue[i],r=records.get(k);
+   if(r?.speculative&&!selected.has(roleForKey(k))&&!roleLoads.has(roleForKey(k))){
+    queue.splice(i,1);records.delete(k);r.done(false);cancelled++;
+   }
+  }
  }
  function pump(){
   while(loading<MAX_LOAD&&queue.length){
@@ -46,7 +71,12 @@
    try{
     const img=new window.Image();r.img=img;img.decoding='async';
     const finish=ok=>{if(r.state!=='loading')return;r.state=ok?'ready':'missing';if(!ok)r.img=null;r.touch=++stamp;loading--;r.done(ok);prune();pump()};
-    img.onload=()=>finish(img.naturalWidth===a.w*a.cols&&img.naturalHeight===a.h*Math.ceil(a.n/a.cols));
+    img.onload=()=>{
+     const ok=img.naturalWidth===a.w*a.cols&&img.naturalHeight===a.h*Math.ceil(a.n/a.cols);
+     if(!ok){finish(false);return}
+     // Decode before first contact where supported, with the original loaded-image fallback.
+     if(typeof img.decode==='function')img.decode().then(()=>finish(true),()=>finish(true));else finish(true);
+    };
     img.onerror=()=>finish(false);
     img.src=new URL('effects/v5/'+a.file+'?v='+ASSET_VERSION,document.baseURI).href;
    }catch(_){r.state='missing';r.img=null;loading--;r.done(false);pump()}
@@ -57,17 +87,22 @@
  const roleKey=(role,part)=>'characters/'+role+'/'+part;
  const normalKey=(role,kind)=>roleKey(role,kind+'-art');
  const sharedNormal=kind=>'common/'+kind+'-art';
- function roleKeys(role){return Object.keys(M.assets).filter(k=>k.startsWith('characters/'+role+'/'))}
+ function roleKeys(role){
+  // All layers referenced by renderEvent. 'slam' was never drawn by the V5.1 renderer;
+  // keep that original asset in the repository, but do not decode it on every match.
+  return Object.keys(M.assets).filter(k=>k.startsWith('characters/'+role+'/')&&k!==roleKey('mr-million','slam'));
+ }
  function preload(role){
   const id=idOf(role);if(roleLoads.has(id))return roleLoads.get(id);
   // Keep the entire selected/preloading role together, including boss support layers.
   // Unselected ordinary atlases can be evicted by the same LRU when memory is tight.
-  const p=Promise.resolve().then(()=>Promise.all(roleKeys(id).map(k=>request(k,true)))).finally(()=>roleLoads.delete(id));
+  const p=Promise.resolve().then(()=>Promise.all(roleKeys(id).map(k=>request(k,true)))).finally(()=>{roleLoads.delete(id);prune()});
   roleLoads.set(id,p);return p;
  }
  // Primary art, common sounds-free particles and transitions preload asynchronously. Role support is on demand.
  let selected=new Set(),events=[],host=null,back=null,front=null,bg=null,fg=null,raf=0,lastPaint=-Infinity,rendered=0,fault=null,dropped=0,fallbackCount=0,last=null;
  let transitionCanvas=null,transitionCtx=null,transitionRAF=0,screen=null,won=false,observer=null;
+ let layoutObserver=null,geometry=null,geometryDirty=true,selectionKey='',warmTimer=0,geometryReads=0;
  const counts={dash:0,charge:0,punch:0,kick:0,special:0,ko:0,coin:0,reward:0,transition:0};
  const normalCounts={characterSpecific:0,sharedFallback:0};
  function canvas(cls,z){let c=document.createElement('canvas');c.className=cls;c.setAttribute('aria-hidden','true');c.tabIndex=-1;
@@ -79,7 +114,7 @@
  }
  function detach(){
   clear();try{host?.classList.remove('mb-vfx-v5');back?.remove();front?.remove()}catch(_){}
-  host=back=front=bg=fg=null;
+  layoutObserver?.disconnect();layoutObserver=null;geometry=null;geometryDirty=true;host=back=front=bg=fg=null;
  }
  function attach(stage){
   if(!stage?.isConnected)return false;
@@ -87,15 +122,18 @@
   detach();host=stage;
   try{back=canvas('mb-v5-layer mb-v5-back',1);front=canvas('mb-v5-layer mb-v5-front',3);
    bg=back.getContext('2d',{alpha:true});fg=front.getContext('2d',{alpha:true});if(!bg||!fg){detach();return false}
-   host.classList.add('mb-vfx-v5');host.appendChild(back);host.appendChild(front);return true;
+   host.classList.add('mb-vfx-v5');host.appendChild(back);host.appendChild(front);
+   if(typeof ResizeObserver==='function'){layoutObserver=new ResizeObserver(()=>{geometryDirty=true});layoutObserver.observe(host)}
+   return true;
   }catch(e){fault=String(e);detach();return false}
  }
- function dims(){
-  const r=host?.getBoundingClientRect();if(!r||r.width<=0||r.height<=0)return null;
+ function dims(force=false){
+  if(!force&&!geometryDirty&&geometry&&geometry.dpr===window.devicePixelRatio)return geometry;
+  geometryReads++;const r=host?.getBoundingClientRect();if(!r||r.width<=0||r.height<=0)return null;
   const q=Math.min(1.25,Number(window.devicePixelRatio)||1,Math.sqrt(MAX_PIXELS/(r.width*r.height)));
   const W=Math.max(1,Math.floor(r.width*q)),H=Math.max(1,Math.floor(r.height*q));
   if(back.width!==W||back.height!==H){back.width=front.width=W;back.height=front.height=H}
-  return {W,H,w:r.width,h:r.height};
+  geometryDirty=false;geometry={W,H,w:r.width,h:r.height,dpr:window.devicePixelRatio};return geometry;
  }
  function draw(c,key,progress,x,y,w,h,alpha=1,dir=1,angle=0,painted=false){
   const a=M.assets[key],img=get(key);if(!img||progress<0||progress>=1||alpha<=0||w<=0||h<=0)return false;
@@ -217,7 +255,7 @@
    // Never wait on a network operation at an actual hit. Fall back to V4.1 or original spark.
    if(!ready(primary)||kind==='special'&&!r){return useFallback(stage,o)}
    if(!attach(stage))return useFallback(stage,o);
-   const D=dims(),hit=o.hit,attack=o.attacker||hit;if(!D||!hit||![hit.x,hit.y,hit.h,attack.x,attack.y].every(Number.isFinite))return false;
+   const D=dims(true),hit=o.hit,attack=o.attacker||hit;if(!D||!hit||![hit.x,hit.y,hit.h,attack.x,attack.y].every(Number.isFinite))return false;
    const dir=o.dir===-1?-1:1,travel=clamp(Number(o.duration)||170,100,450);
    const life=kind==='dash'?(rm?travel:travel+480):kind==='charge'?(rm?travel:travel+150):kind==='special'?(rm?650:clamp(Number(o.duration)||1300,650,o.cinematic?3400:1850)):kind==='ko'?(rm?300:clamp(Number(o.duration)||800,400,o.cinematic?2000:1250)):kind==='reward'?940:kind==='kick'?(rm?220:565):(rm?200:450);
    const e={kind,role,primary,dir,rm,life,start:window.performance.now(),x:clamp(hit.x/D.w,-.08,1.08),y:clamp(hit.y/D.h,.04,.95),ax:clamp(attack.x/D.w,-.08,1.08),ay:clamp(attack.y/D.h,0,1),g:clamp((Number.isFinite(hit.ground)?hit.ground:hit.y+hit.h*.62)/D.h,.20,.99),paused:o.paused};
@@ -261,9 +299,22 @@
    const game=window.__game,S=game?.S,C=game?.CHARS;
    if(S&&C){
     const ids=new Set();
-    if(next==='scr-select')for(const t of ['L','R']){const idx=S.pick?.[t]?.c;const role=idOf(C[idx]);if(M.roles[role])ids.add(role)}
+    if(next==='scr-select')for(const t of ['L','R']){
+     const idx=S.starting?S.chars?.[t]:(typeof pickOf==='function'?pickOf(t)?.c:S.pick?.[t]?.c);
+     const role=idOf(C[idx]);if(M.roles[role])ids.add(role);
+    }
     if(next==='scr-fight')for(const t of ['L','R']){const role=idOf(C[S.chars?.[t]]);if(M.roles[role])ids.add(role)}
-    selected=ids;for(const id of selected)preload(id);prune();
+    const key=next+'|'+[...ids].sort().join('|')+'|'+!!S.starting;
+    if(key!==selectionKey){
+     selectionKey=key;selected=ids;clearTimeout(warmTimer);cancelStale();prune();
+     const warm=()=>{if(selectionKey!==key)return;for(const id of selected){
+      // Request each primary art and ordinary contact before decorative support.
+      const keys=roleKeys(id).sort((a,b)=>Number(!/\/(art|punch-art|kick-art|normal-contact)$/.test(a))-Number(!/\/(art|punch-art|kick-art|normal-contact)$/.test(b)));
+      for(const k of keys)request(k,next==='scr-fight'||S.starting,true);
+     }};
+     if(next==='scr-fight'||S.starting)warm();else if(ids.size)warmTimer=setTimeout(warm,140);
+    }
+
    }
    const result=document.getElementById('ovResult'),w=result?.dataset?.w,visible=next==='scr-fight'&&result&&!result.hidden;
    if(visible&&!won&&['L','R'].includes(w)&&enabled&&uiEnabled){
@@ -285,17 +336,19 @@
    return {character:c?.id??c,pack:role,effect:r?.name||'fallback',art:primary,punch,kick,contact,secondary,status}});
   console.table(rows);return rows;
  }
- const api=Object.freeze({version:VERSION,emit,clear,preload,transition,audit,
+ const api=Object.freeze({version:VERSION,emit,clear,preload,transition,audit,sync:syncVisualUI,
   setEnabled(value){enabled=!!value;fallback?.setEnabled?.(enabled);if(!enabled){detach();clearTransition()}return enabled},
   setNormalEnabled(value){normalEnabled=!!value;return normalEnabled},
   setUiEnabled(value){uiEnabled=!!value;if(!uiEnabled)clearTransition();return uiEnabled},
-  status(){return {version:VERSION,enabled,uiEnabled,normalEnabled,normalCounts:{...normalCounts},roles:Object.keys(M.roles).length,active:events.length,rendered,dropped,last,fault,counts:{...counts},fallbackCount,reducedMotion:motion(),assets:{ready:[...records].filter(([,r])=>r.state==='ready').length,missing:[...records].filter(([,r])=>r.state==='missing').map(([k])=>k),loading,queued:queue.length,decodedPixels:[...records].reduce((n,[k,r])=>n+(r.state==='ready'?assetPixels(k):0),0)}}}
+  status(){return {version:VERSION,enabled,uiEnabled,normalEnabled,normalCounts:{...normalCounts},roles:Object.keys(M.roles).length,active:events.length,rendered,dropped,last,fault,counts:{...counts},fallbackCount,reducedMotion:motion(),assets:{ready:[...records].filter(([,r])=>r.state==='ready').length,missing:[...records].filter(([,r])=>r.state==='missing').map(([k])=>k),loading,queued:queue.length,decodedPixels:residentPixels(),budgetPixels:cacheBudget(),baseBudgetPixels:MAX_CACHE,peakPixels,protectedRoles:[...selected],evicted,cancelled,geometryReads}}}
  });
  window.MoneyBattleVFX=api;
- // Preload shared assets, 12 special cores, 24 ordinary cores and 12 small contact atlases; support layers on demand.
- for(const key of [...common,...arts])request(key);
+ // Homepage warms shared visual/UI assets only. Selected roles are fully prepared on demand.
+ for(const key of common)request(key);
  installObserver();
  document.addEventListener?.('DOMContentLoaded',installObserver,{once:true});
  document.addEventListener?.('visibilitychange',()=>{if(document.hidden){clear();clearTransition()}});
- window.addEventListener?.('pagehide',()=>{detach();clearTransition();observer?.disconnect()});
+ window.addEventListener?.('resize',()=>{geometryDirty=true},{passive:true});
+ window.addEventListener?.('pagehide',()=>{detach();clearTransition();observer?.disconnect();observer=null;clearTimeout(warmTimer);selectionKey=''});
+ window.addEventListener?.('pageshow',()=>{installObserver();syncVisualUI()});
 })();

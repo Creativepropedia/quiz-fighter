@@ -53,3 +53,6 @@
 #mb741Stats[data-compact="tight"] .mb741-player>div,#mb741Stats[data-compact="mini"] .mb741-player>div{display:block;line-height:1}
 #mb741Stats[data-compact="tight"] .mb741-player b,#mb741Stats[data-compact="mini"] .mb741-player b{display:inline;margin-right:4px;font-size:12px}
 #mb741Stats[data-compact="tight"] .mb741-player span,#mb741Stats[data-compact="mini"] .mb741-player span{display:inline}
+
+/* V8.3.1: the custom results renderer owns the visible scene at this point. */
+#scr-fight[data-mb73-result="1"]>.stage *{animation-play-state:paused!important}

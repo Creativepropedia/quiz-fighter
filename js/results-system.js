@@ -8,7 +8,9 @@
  const sides=['L','R'],valid=t=>sides.includes(t),num=x=>Number.isInteger(x)&&x>=0;
  const statMap=new WeakMap();
  let active=null,round=null,load=null,assets=null,poseLoad=null,poseReadyKey='',failed=null,epoch=0,raf=0,started=0,lastDraw=0,shownKey='',lastAudit=null,renderFault=null;
- let ui=null,observer=null;
+ let ui=null,observer=null,drawFrames=0;
+ // The review dialog has a fully opaque backdrop. Nothing below it is visible.
+ const reviewCovered=()=>document.getElementById('mb8Review')?.open===true;
  const getGame=()=>window.__game;
  function entry(t){
   const team=getGame()?.S?.teams?.[t];if(!team)return null;
@@ -202,7 +204,7 @@
   if(ui){ui.canvas.width=ui.canvas.height=1;ui.W=ui.H=0;}
  }
  function paint(force=false){
-  if(!active||!ui||ui.root.hidden||document.hidden)return false;
+  if(!active||!ui||ui.root.hidden||document.hidden||reviewCovered())return false;
   const g=getGame(),S=g?.S;if(!S||S.phase!=='over'||!S.resultReady||S.screen!=='fight'){resetView();return false;}
   const d=data();if(!d||!assets)return false;
   const size=dimensions();if(!size)return false;
@@ -211,9 +213,9 @@
   const reduced=window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   const t=reduced?6.9:Math.min(6.95,elapsed);
   try{
-   lastAudit=engine.render(ui.ctx,W,H,d,t,S.lang,assets,{domStats:true});
+   lastAudit=engine.render(ui.ctx,W,H,d,t,S.lang,assets,{domStats:true});drawFrames++;
    paintStats(d,t,S.lang,lastAudit);
-   ui.fight.dataset.mb73Result='1';ui.lang.textContent=S.lang==='zh'?'EN':'中';
+   if(ui.fight.dataset.mb73Result!=='1')ui.fight.dataset.mb73Result='1';const langLabel=S.lang==='zh'?'EN':'中';if(ui.lang.textContent!==langLabel)ui.lang.textContent=langLabel;
    ui.audio.setAttribute('aria-label',S.lang==='zh'?'音频设置':'Audio settings');
    const slots=engine.footerSlots?engine.footerSlots(lastAudit.layout.footer,d):null,buttons=t>=3.05;
    // Defensive fallback if a browser still has the previous renderer cached.
@@ -234,7 +236,7 @@
   }catch(e){renderFault=String(e?.message||e);console.warn('[Money Battle Results]',renderFault);resetView();return false;}
  }
  function loop(now){
-  raf=0;if(!active||document.hidden)return;
+  raf=0;if(!active||document.hidden||reviewCovered())return;
   if(now-lastDraw<31){raf=requestAnimationFrame(loop);return;}
   lastDraw=now;if(paint())raf=requestAnimationFrame(loop);
  }
@@ -266,11 +268,16 @@
   const d=data();return {version:VERSION,active:!!active,kind:d?.id||null,winner:getGame()?.S?.winner??null,
    ready:!!assets&&!!poseReadyKey,pending:(!assets&&!!load||!!poseLoad)&&!failed,fallback:!!failed||!!renderFault,fault:failed||renderFault,
    data:d?{title:d.title,score:d.score,hp:d.hp,correct:d.correct,answered:d.answers,maxCombo:d.combo,streak:d.streak,streakBefore:d.streakBefore,streakAfter:d.streakAfter,arena:d.arena,spectator:d.spectator}:null,
-   dimensions:ui?{logicalWidth:ui.W,logicalHeight:ui.H,scale:ui.scale}:null,statsTypography:ui?.stats&&!ui.stats.el.hidden?{mode:'native-pixel-font',width:ui.stats.el.clientWidth,height:ui.stats.el.clientHeight,compact:ui.stats.el.dataset.compact}:null,render:lastAudit};
+   drawFrames,reviewCovered:reviewCovered(),drawing:!!raf,dimensions:ui?{logicalWidth:ui.W,logicalHeight:ui.H,scale:ui.scale}:null,statsTypography:ui?.stats&&!ui.stats.el.hidden?{mode:'native-pixel-font',width:ui.stats.el.clientWidth,height:ui.stats.el.clientHeight,compact:ui.stats.el.dataset.compact}:null,render:lastAudit};
  }
  const api=Object.freeze({version:VERSION,accept,snapshot,importStats,kind,isPerfect,sync,audit});
  window.MoneyBattleResults=api;
  addEventListener('resize',()=>{if(active)paint(true)},{passive:true});
+ // Close doesn't bubble, so listen in capture. Restore the correct elapsed frame,
+ // including a completed celebration, rather than restarting or extending it.
+ document.addEventListener('close',e=>{if(e.target?.id==='mb8Review'&&active&&!document.hidden&&!reviewCovered()){
+  if(paint(true)&&!raf)raf=requestAnimationFrame(loop);
+ }},true);
  document.addEventListener('visibilitychange',()=>{if(document.hidden){cancelAnimationFrame(raf);raf=0;}else if(active){if(paint(true)&&!raf)raf=requestAnimationFrame(loop);}});
  let n=0;const timer=setInterval(()=>{const g=getGame();if(g){g.Results=api;clearInterval(timer);sync();}else if(++n>100)clearInterval(timer);},80);
 })();

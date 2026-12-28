@@ -5,7 +5,7 @@
   try {
     if(typeof window==='undefined'||!document.head) return;
     const version='5.1';
-    const url=p=>new URL(p+'?v='+((p==='js/vfx-engine.js'||p==='js/vfx-fallback.js')?'5.1.2-mobile-finisher-7.2':version),document.baseURI).href;
+    const url=p=>new URL(p+'?v='+((p==='js/vfx-engine.js'||p==='js/vfx-fallback.js')?(p==='js/vfx-engine.js'?'8.3.1':'5.1.2-mobile-finisher-7.2'):version),document.baseURI).href;
     const load=(path,done)=>{
       const n=document.createElement('script');n.src=url(path);n.async=true;
       if(done){n.onload=done;n.onerror=done;}
@@ -41,7 +41,7 @@ function clearCombatVfx() {
 }
 // ---------- 格斗动画 ----------
 function pose(t, p, durationMs=0) { const f = fighter(t); f.dataset.pose = p; Sprite.show(f, p, durationMs); }
-function point(t, fy) { const s = stage().getBoundingClientRect(), r = fighter(t).getBoundingClientRect(); return { x:r.left - s.left + r.width / 2, y:r.top - s.top + r.height * fy, w:r.width, h:r.height }; }
+function point(t, fy, bounds=null) { const s = bounds||stage().getBoundingClientRect(), r = fighter(t).getBoundingClientRect(); return { x:r.left - s.left + r.width / 2, y:r.top - s.top + r.height * fy, w:r.width, h:r.height }; }
 function shake(px) {
   // Respect reduced-motion preference; camera-only transformation, no pose/time changes.
   try {if(typeof window!=='undefined'&&window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return;} catch(_){}
@@ -77,7 +77,7 @@ function attackVisual(from, to, ko) {
   if (ko) return cinematicKO(from, to);
   S.visualUntil = Math.max(S.visualUntil || 0, Date.now() + DASH_MS + 650 + 150);
   const dir = from === 'L' ? 1 : -1, fa = fighter(from);
-  const pa = point(from, .5), pb = point(to, .5), dx = dir * Math.max(0, (pb.x - pa.x) * dir - pa.w * 1.05);
+  const bounds=stage().getBoundingClientRect(),pa = point(from, .5,bounds), pb = point(to, .5,bounds), dx = dir * Math.max(0, (pb.x - pa.x) * dir - pa.w * 1.05);
   pose(from, 'dash');
   fa.animate([{ transform:'translateX(0)' }, { transform:`translateX(${dx}px)` }], { duration:DASH_MS, easing:'ease-in', fill:'forwards' });
   emitTravelVfx('dash', from, pa, dx, DASH_MS);
@@ -110,7 +110,7 @@ function cinematicKO(from, to) {
   const {hitStop, finalHold, retreat:retreatMs} = FINISHER;
   const totalMs=DASH_MS+hitStop+Math.max(specialMs+retreatMs,launchMs+downMs)+finalHold;
   const dir = from === 'L' ? 1 : -1, fa = fighter(from);
-  const pa = point(from, .5), pb = point(to, .5);
+  const bounds=stage().getBoundingClientRect(),pa = point(from, .5,bounds), pb = point(to, .5,bounds);
   const dx = dir * Math.max(0, (pb.x - pa.x) * dir - pa.w * 1.05);
   S.koWinner = from;
   const started=Date.now();

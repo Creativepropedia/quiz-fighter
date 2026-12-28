@@ -51,6 +51,21 @@ const Sfx = (() => {
   let duckUntil = 0, duckTimer = null, fadeTimer = null, musicTarget = null;
   let controls = null;
   const decoded = new Map(), loading = new Map(), failed = new Set(), active = new Set();
+  // Bounded in-memory PCM cache. UI, announcer, both chosen fighters and playing sources are protected.
+  const PCM_BUDGET=20*1024*1024, MAX_DECODE=3, decodeQueue=[], rawOpening=new Map();
+  let decoding=0,pcmBytes=0,peakPcm=0,audioEvicted=0,audioCancelled=0,roleSignature='',protectedAudio=new Set();
+  const pendingAudio=new Map();
+  const bufferBytes=b=>b.length*b.numberOfChannels*4;
+  function touch(path){if(!decoded.has(path))return;const b=decoded.get(path);decoded.delete(path);decoded.set(path,b)}
+  function trimAudio(){
+    const live=new Set([...active].map(a=>a.buffer));
+    if(pcmBytes<=PCM_BUDGET)return;
+    for(const [path,b] of decoded){
+      if(pcmBytes<=PCM_BUDGET)break;
+      if(protectedAudio.has(path)||live.has(b))continue;
+      decoded.delete(path);pcmBytes-=bufferBytes(b);audioEvicted++;
+    }
+  }
   const voiceActive = new Map(), outcomeSources = new Set(), sourceGain=new WeakMap();
   let lastAttackVoice = -Infinity, lastHitVoice = -Infinity, introVoiceUntil = 0;
   const url = path => new URL(path,document.baseURI).href;
@@ -80,9 +95,22 @@ const Sfx = (() => {
   // Optional manifest avoids 404 requests for roles without a defeat recording.
   function loadDefeatManifest() {
     if(!manifestPromise)manifestPromise=fetch(url(DEFEAT_MANIFEST)).then(r=>r.ok?r.json():null)
-      .then(d=>{defeatPacks=new Set((Array.isArray(d?.packs)?d.packs:[]).filter(p=>PACKS.has(p)));})
+      .then(d=>{defeatPacks=new Set((Array.isArray(d?.packs)?d.packs:[]).filter(p=>PACKS.has(p)));syncAudioRoles();})
       .catch(()=>{defeatPacks=new Set();});
     return manifestPromise;
+  }
+  function allRolePaths(c){
+    return [...new Set([...EVENTS.flatMap(n=>paths(n,c)),...VOICE_EVENTS.flatMap(n=>voicePaths(n,c))])];
+  }
+  function syncAudioRoles(){
+    const game=window.__game,st=game?.S;
+    const roles=st&&['select','fight'].includes(st.screen)?['L','R'].map(t=>game.CHARS[(st.screen==='fight'||st.starting)?st.chars[t]:(typeof pickOf==='function'?pickOf(t)?.c:st.pick[t]?.c)]).filter(Boolean):[];
+    const signature=roles.map(c=>c.id).sort().join('|')+'|'+defeatPacks.size;
+    if(signature===roleSignature)return;
+    roleSignature=signature;
+    protectedAudio=new Set([...Object.values(UI_FILES),...Object.values(ANNOUNCER_FILES),VICTORY_FILE,LEGACY_VICTORY_FILE,...Object.values(RESULT_FILES)].map(url));
+    for(const c of roles)for(const f of allRolePaths(c))protectedAudio.add(f);
+    trimAudio();
   }
   function ensureContext() {
     if (!AC) return null;
@@ -100,28 +128,56 @@ const Sfx = (() => {
       return ctx;
     } catch(e) { return null; }
   }
-  function loadSample(path,retry=false) {
-    retry=retry===true; // Array.map passes its index; only an explicit true triggers a reload.
-    if (decoded.has(path)) return Promise.resolve(decoded.get(path));
-    if (loading.has(path)) return loading.get(path);
+  function rawBytes(path,retry=false){
+    const primed=rawOpening.get(path);
+    if(primed){rawOpening.delete(path);return primed.then(b=>b||fetchBytes(path,retry))}
+    return fetchBytes(path,retry);
+  }
+  async function fetchBytes(path,retry=false){
+    const r=await fetch(path,retry?{cache:'reload'}:{});
+    if(!r.ok)throw Error('Audio '+r.status);
+    return r.arrayBuffer();
+  }
+  function pumpAudio(){
+    while(decoding<MAX_DECODE&&decodeQueue.length){
+      decodeQueue.sort((a,b)=>b.priority-a.priority);
+      const job=decodeQueue.shift();
+      if(job.guard&&!job.guard()){
+        pendingAudio.delete(job.path);loading.delete(job.path);audioCancelled++;job.done(null);continue;
+      }
+      decoding++;job.running=true;
+      rawBytes(job.path,job.retry).then(b=>ctx.decodeAudioData(b)).then(buffer=>{
+        if(!decoded.has(job.path)){decoded.set(job.path,buffer);pcmBytes+=bufferBytes(buffer);peakPcm=Math.max(peakPcm,pcmBytes)}
+        job.done(buffer);
+      }).catch(()=>{failed.add(job.path);job.done(null)}).finally(()=>{
+        decoding--;loading.delete(job.path);pendingAudio.delete(job.path);trimAudio();pumpAudio();
+      });
+    }
+  }
+  function loadSample(path,retry=false,options=null) {
+    retry=retry===true; // Array.map may pass its index.
+    const priority=Number.isFinite(options?.priority)?options.priority:3,guard=typeof options?.valid==='function'?options.valid:null;
+    if(decoded.has(path)){touch(path);return Promise.resolve(decoded.get(path))}
+    if(loading.has(path)){
+      const job=pendingAudio.get(path);
+      if(job){job.priority=Math.max(job.priority,priority);if(!guard)job.guard=null;else if(job.guard)job.guard=guard}
+      return loading.get(path);
+    }
     if(retry)failed.delete(path);
-    if (failed.has(path) || !ensureContext()) return Promise.resolve(null);
-    const pending = fetch(path,retry?{cache:'reload'}:{}).then(r => {
-      if (!r.ok) throw Error('Audio ' + r.status);
-      return r.arrayBuffer();
-    }).then(bytes => ctx.decodeAudioData(bytes)).then(buffer => {
-      decoded.set(path,buffer); return buffer;
-    }).catch(() => { failed.add(path); return null; }).finally(() => loading.delete(path));
-    loading.set(path,pending); return pending;
+    if(failed.has(path)||!ensureContext())return Promise.resolve(null);
+    let done;const pending=new Promise(r=>done=r);
+    const job={path,retry,priority,guard,done,running:false};
+    pendingAudio.set(path,job);loading.set(path,pending);decodeQueue.push(job);pumpAudio();return pending;
   }
   function playBuffer(buffer,level,bus=sfxBus,delay=0,voiceEvent=null,outcome=false,duration=null,offset=0) {
     if (!ctx || !bus) return;
+    for(const [path,b] of decoded)if(b===buffer){touch(path);break}
     const a = ctx.createBufferSource(), gain = ctx.createGain();
     a.buffer = buffer; gain.gain.value = level; a.connect(gain); gain.connect(bus);sourceGain.set(a,gain.gain);
     active.add(a);
     if(voiceEvent)voiceActive.set(a,voiceEvent);
     if(outcome||voiceEvent==='win'||voiceEvent==='defeat')outcomeSources.add(a);
-    a.onended = () => { active.delete(a); voiceActive.delete(a); outcomeSources.delete(a); try { a.disconnect(); gain.disconnect(); } catch(e) {} };
+    a.onended = () => { active.delete(a); voiceActive.delete(a); outcomeSources.delete(a); try { a.disconnect(); gain.disconnect(); } catch(e) {} trimAudio(); };
     if(Number.isFinite(duration)&&duration>0)a.start(ctx.currentTime+Math.max(0,delay),offset,Math.min(buffer.duration-offset,duration));
     else a.start(ctx.currentTime+Math.max(0,delay));
     return a;
@@ -291,8 +347,11 @@ const Sfx = (() => {
   // Fetch tiny files without constructing a suspended AudioContext before an actual gesture.
   function primeOpening(){
     if(!openingPrime)openingPrime=(async()=>{
-      for(const path of [...Object.values(UI_FILES),...Object.values(ANNOUNCER_FILES)]){
-        try{const r=await fetch(url(path),{cache:'force-cache'});if(r.ok)await r.arrayBuffer()}catch(_){}
+      for(const file of [...Object.values(UI_FILES),...Object.values(ANNOUNCER_FILES)]){
+        if(interacted||document.hidden)break;
+        const path=url(file);if(decoded.has(path)||loading.has(path)||rawOpening.has(path))continue;
+        // At most the small opening clips. Share bytes with warmOpening instead of fetching twice.
+        const pending=fetchBytes(path).catch(()=>null);rawOpening.set(path,pending);await pending;
       }
     })();
     return openingPrime;
@@ -302,7 +361,7 @@ const Sfx = (() => {
     if(!openingWarm)openingWarm=(async()=>{
       // Space out small UI decodes instead of piling them on top of VFX startup.
       for(const path of [...Object.values(UI_FILES),...Object.values(ANNOUNCER_FILES)]){
-        await loadSample(url(path));await new Promise(r=>setTimeout(r,24));
+        await loadSample(url(path),false,{priority:4});await new Promise(r=>setTimeout(r,24));
       }
     })();
     return openingWarm;
@@ -464,10 +523,13 @@ const Sfx = (() => {
       muted=!muted;save('mb-mute',muted?1:0);setBusLevel();if(muted){stopEffects();resetDuck();}
       musicBlocked=false;syncMusic();updateControls();
     },
-    preload(c) {
-      const core=[...new Set([...EVENTS.flatMap(name=>paths(name,c)),...CORE_VOICE_EVENTS.flatMap(name=>voicePaths(name,c))])].map(loadSample);
-      return Promise.all([...core,...Object.values(RESULT_FILES).map(f=>loadSample(url(f))),loadDefeatManifest().then(()=>Promise.all(voicePaths('defeat',c).map(loadSample)))]);
+    preload(c,options=null) {
+      syncAudioRoles();
+      const valid=typeof options?.valid==='function'?options.valid:null,opts={priority:valid?1:2,valid};
+      const core=[...new Set([...EVENTS.flatMap(name=>paths(name,c)),...CORE_VOICE_EVENTS.flatMap(name=>voicePaths(name,c))])].map(f=>loadSample(f,false,opts));
+      return Promise.all([...core,...Object.values(RESULT_FILES).map(f=>loadSample(url(f))),loadDefeatManifest().then(()=>valid&&!valid()?[]:Promise.all(voicePaths('defeat',c).map(f=>loadSample(f,false,opts))))]);
     },
+    performanceAudit:()=>({version:'8.3.1',decoded:decoded.size,pcmBytes,peakPcm,budgetBytes:PCM_BUDGET,decoding,queued:decodeQueue.length,evicted:audioEvicted,cancelled:audioCancelled,protected:protectedAudio.size,primed:rawOpening.size}),
     cancelOutcome,
     playOutcome(winner,loser,options={}) {
       cancelOutcome();
@@ -584,7 +646,7 @@ const Sfx = (() => {
     sync(nextScene,nextPaused,nextLang) {
       const changed=scene!==nextScene, wasPaused=paused;
       if(scene==='fight'&&changed){stopEffects();resetDuck();}
-      scene=nextScene;paused=!!nextPaused;lang=nextLang||'zh';
+      scene=nextScene;paused=!!nextPaused;lang=nextLang||'zh';syncAudioRoles();
       if(paused&&!wasPaused){stopEffects();resetDuck();}
       if(changed)musicBlocked=false;
       mountControls();updateControls();syncMusic();
