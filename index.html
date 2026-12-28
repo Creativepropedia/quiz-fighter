@@ -27,7 +27,7 @@
 <link rel="stylesheet" href="css/arcade-opening.css?v=7.1.0">
 <link rel="stylesheet" href="css/results.css?v=7.4.1">
 <link rel="stylesheet" href="css/round-match.css?v=7.4.0">
-<link rel="stylesheet" href="css/room-access.css?v=7.5.2">
+<link rel="stylesheet" href="css/room-access.css?v=7.5.4">
 </head>
 <body>
 <div id="game">
@@ -49,6 +49,10 @@
   <section class="screen" id="scr-join" hidden>
     <div class="menuCard">
       <h2 data-t="joinTitle"></h2>
+      <div id="mb753ModePicker" role="group" aria-label="Room mode" hidden>
+        <button class="ghost" type="button" data-act="room-mode" data-room-mode="classroom" data-t="roomClassMode" aria-pressed="true"></button>
+        <button class="ghost" type="button" data-act="room-mode" data-room-mode="secure" data-t="roomSecureMode" aria-pressed="false"></button>
+      </div>
       <label for="nameIn" data-t="yourName"></label>
       <input id="nameIn" maxlength="12" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-ph="namePh">
       <label for="roomIn" data-t="roomPass"></label>
@@ -131,31 +135,49 @@
     </div>
   </div>
 </div>
-<dialog id="mb752InviteDialog" aria-labelledby="mb752InviteTitle"><div class="mb752-invite-card"><h2 id="mb752InviteTitle" data-t="roomInviteTitle"></h2><p data-t="roomInviteNote"></p><label for="mb752PlayerCode" data-t="roomPlayerLabel"></label><input id="mb752PlayerCode" readonly autocomplete="off" spellcheck="false"><button class="big" data-act="room-copy-player" data-t="roomPlayerCopy"></button><label for="mb752TeacherCode" data-t="roomTeacherLabel"></label><input id="mb752TeacherCode" readonly autocomplete="off" spellcheck="false"><button class="big" data-act="room-copy-teacher" data-t="roomTeacherCopy"></button><p id="mb752CopyStatus" aria-live="polite"></p><button class="ghost" data-act="room-invite-close" data-t="roomInviteDone"></button></div></dialog>
+<dialog id="mb752InviteDialog" aria-labelledby="mb752InviteTitle">
+  <div class="mb752-invite-card">
+    <h2 id="mb752InviteTitle" data-t="roomInviteTitle"></h2>
+    <div id="mb753ClassInvite" hidden>
+      <input id="mb753ClassroomCode" readonly inputmode="numeric" aria-label="4-digit classroom code" autocomplete="off" spellcheck="false">
+      <p data-t="roomClassInviteNote"></p>
+      <button class="big" data-act="room-copy-classroom" data-t="roomClassCopy"></button>
+    </div>
+    <div id="mb753SecureInvite" hidden>
+      <p data-t="roomInviteNote"></p>
+      <label for="mb752PlayerCode" data-t="roomPlayerLabel"></label><input id="mb752PlayerCode" readonly autocomplete="off" spellcheck="false">
+      <button class="big" data-act="room-copy-player" data-t="roomPlayerCopy"></button>
+      <label for="mb752TeacherCode" data-t="roomTeacherLabel"></label><input id="mb752TeacherCode" readonly autocomplete="off" spellcheck="false">
+      <button class="big" data-act="room-copy-teacher" data-t="roomTeacherCopy"></button>
+    </div>
+    <p id="mb752CopyStatus" aria-live="polite"></p><button class="ghost" data-act="room-invite-close" data-t="roomInviteDone"></button>
+  </div>
+</dialog>
 <script src="js/config.js"></script>
 <script src="data/questions.js"></script>
 <script src="data/question-bank-v2.js"></script>
 <script src="data/question-generators.js"></script>
 <script src="js/question-engine.js?v=7.5.1"></script>
-<script src="js/i18n.js?v=7.5.2"></script>
+<script src="js/i18n.js?v=7.5.4"></script>
 <script src="js/state.js?v=7.5.1"></script>
-<script src="js/security.js?v=7.5.2"></script>
+<script src="js/security.js?v=7.5.4"></script>
 <script src="js/roster.js"></script>
 <script src="js/storage.js"></script>
 <script src="js/progress.js?v=7.5.1"></script>
-<script src="js/match-engine.js?v=7.5.2"></script>
+<script src="js/match-engine.js?v=7.5.4"></script>
 <script src="js/audio.js?v=7.4.1"></script>
 <script src="js/mobile-arcade-layout.js?v=6.0.4"></script>
 <script src="js/sprite-engine.js?v=7.2.0"></script>
 <script src="js/pixel-hud.js?v=6.0.4"></script>
-<script src="js/room-access.js?v=7.5.2"></script>
-<script src="js/net.js?v=7.5.2"></script>
+<script src="js/room-protection.js?v=7.5.4"></script>
+<script src="js/room-access.js?v=7.5.4"></script>
+<script src="js/net.js?v=7.5.4"></script>
 <script src="js/game.js?v=7.5.1"></script>
 <script src="js/fx.js?v=7.2.0"></script>
 <script src="js/fighters.js"></script>
-<script src="js/render.js?v=7.5.2"></script>
-<script src="js/input.js?v=7.5.2"></script>
-<script src="js/main.js?v=7.5.2"></script>
+<script src="js/render.js?v=7.5.4"></script>
+<script src="js/input.js?v=7.5.4"></script>
+<script src="js/main.js?v=7.5.4"></script>
 <script src="js/menu-polish.js?v=6.1.0"></script>
 <script src="js/arena-engine.js?v=7.4.0"></script>
 <script src="js/arcade-opening.js?v=7.1.0"></script>
