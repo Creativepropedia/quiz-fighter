@@ -141,6 +141,7 @@ function render() {
   const pr = Progress.get(); $('#streakInfo').textContent = L.streakInfo(pr.streak, pr.best); $('#guestHint').textContent = Store.isLoggedIn() ? '' : L.guestHint; $('#muteBtn').textContent = Sfx.muted() ? L.soundOff : L.soundOn;
   if (S.screen === 'select') renderSelect();
   if(S.screen==='fight'||mb71LastRenderScene==='fight'||mb71LastRenderScene===null)renderFight();
+  RoomAccess.refreshUI();
   mb71LastRenderScene=S.screen;
   Sfx.sync(S.screen, S.paused, S.lang);
   // V6: optional visual refresh; no gameplay dependency.

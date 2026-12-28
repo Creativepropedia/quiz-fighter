@@ -1,7 +1,7 @@
 /* V7.4 — host-coordinated best-of-three match state. A draw consumes an attempt, not a win. */
 const Match = (() => {
   'use strict';
-  const VERSION='7.5.1', sides=['L','R'], pair=fn=>Object.fromEntries(sides.map(t=>[t,fn(t)]));
+  const VERSION='7.5.2', sides=['L','R'], pair=fn=>Object.fromEntries(sides.map(t=>[t,fn(t)]));
   const copy=x=>JSON.parse(JSON.stringify(x)), count=x=>Number.isSafeInteger(x)&&x>=0;
   const fresh=()=>({answered:0,correct:0,max:0,bad:0});
   function start(id,arena,streaks){

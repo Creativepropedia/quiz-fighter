@@ -32,6 +32,6 @@
   }
   $('#bottom').insertBefore($('#pad-L'), $('#bottom').firstChild);
   try { $('#nameIn').value = localStorage.getItem('mb-name') || ''; } catch (e) {}
-  window.__game = { S, CONFIG, CHARS, Sprite, Progress:Object.freeze({get:Progress.get,isUnlocked:Progress.isUnlocked}), Match:Object.freeze({VERSION:Match.VERSION,audit:Match.audit,snapshot:Match.snapshot,round:Match.round,point:Match.point,doublePerfect:Match.doublePerfect}), Sfx, Security:Object.freeze({audit:SecurityGuard.audit}) };
+  window.__game = { S, CONFIG, CHARS, Sprite, Progress:Object.freeze({get:Progress.get,isUnlocked:Progress.isUnlocked}), Match:Object.freeze({VERSION:Match.VERSION,audit:Match.audit,snapshot:Match.snapshot,round:Match.round,point:Match.point,doublePerfect:Match.doublePerfect}), Sfx, Security:Object.freeze({audit:SecurityGuard.audit}), Room:Object.freeze({audit:RoomAccess.audit}) };
   render();
 })();

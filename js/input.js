@@ -10,6 +10,11 @@ function act(b) {
     case 'local': S.online = false; S.names = { L:'P1', R:'P2' }; S.pick = { L:{ c:0, ready:false }, R:{ c:1, ready:false } }; return go('select');
     case 'online': S.joinMsg = ''; S.spectator = false; return go('join');
     case 'join': return joinRoom();
+    case 'room-create': return joinRoom(true);
+    case 'room-invite': return RoomAccess.showInvite();
+    case 'room-invite-close': return RoomAccess.hideInvite();
+    case 'room-copy-player': return RoomAccess.copyInvite('player');
+    case 'room-copy-teacher': return RoomAccess.copyInvite('teacher');
     case 'menu': if (S.screen === 'fight' && S.paused === 'user' && !armed('menu')) return; return toMenu();
     case 'pause': pauseGame('user', S.name); if (S.online&&S.match&&!S.spectator) netSend({ t:'pause',...Match.tag() }); return;
     case 'resume': resumeGame(); if (S.online&&S.match&&!S.spectator) netSend({ t:'resume',...Match.tag() }); return;
@@ -23,7 +28,7 @@ function act(b) {
 function uiButtonSound(b){
   if(b.dataset.act==='lock')return;
   const a=b.dataset.act,t=b.dataset.team;
-  const cue=a==='pick'?'pick':a==='ready'?(pickOf(t)?.ready?'cancel':'ready'):['local','online','teacher','join'].includes(a)?'mode':'click';
+  const cue=a==='pick'?'pick':a==='ready'?(pickOf(t)?.ready?'cancel':'ready'):['local','online','teacher','join','room-create'].includes(a)?'mode':'click';
   if(Sfx.playUI)Sfx.playUI(cue,cue==='ready'?.85:cue==='click'?.60:.75);
   else Sfx.play('click');
 }

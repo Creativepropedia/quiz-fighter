@@ -1,9 +1,9 @@
-/* Money Battle V7.5.1 — defensive client validation, not server-side authentication.
+/* Money Battle V7.5.2 — client validation plus separately enforced room membership.
    No database access, no network probes, no changes to combat/VFX/audio.
-   Local progress and public rooms remain untrusted until V7.5.2. */
+   Local progress remains client-owned. RoomAccess enforces membership via Supabase RLS. */
 const SecurityGuard = (() => {
   'use strict';
-  const VERSION='7.5.1', MAX_PEERS=128, MAX_ATTEMPT=1000000, MAX_PROGRESS=100000000;
+  const VERSION='7.5.2', MAX_PEERS=128, MAX_ATTEMPT=1000000, MAX_PROGRESS=100000000;
   const side=x=>x==='L'||x==='R', int=(x,min=0,max=MAX_PROGRESS)=>Number.isSafeInteger(x)&&x>=min&&x<=max;
   const record=x=>!!x&&typeof x==='object'&&!Array.isArray(x)&&[Object.prototype,null].includes(Object.getPrototypeOf(x));
   const string=(x,max,min=0)=>typeof x==='string'&&x.length>=min&&x.length<=max;
@@ -94,7 +94,7 @@ const SecurityGuard = (() => {
     if(p.length>CONFIG.ROUNDS*2+2)return drop('introLimit');
     p.push(m.t==='res'?answerCopy(m):m);return true;
   }
-  const audit=()=>({version:VERSION,protocol:Match.VERSION,mode:'client-validation-only',debugUnlock:false,roomAuthenticated:false,
+  const audit=()=>({version:VERSION,protocol:Match.VERSION,mode:'room-access-and-client-validation',debugUnlock:false,roomAuthenticated:typeof RoomAccess!=='undefined'&&RoomAccess.connected(),
     accepted,rejected:total,reasons:{...counters},pendingAnswers:pending.L.size+pending.R.size,peerLimit:MAX_PEERS});
   return Object.freeze({VERSION,MAX_PEERS,MAX_ATTEMPT,MAX_PROGRESS,side,int,record,string,ident,playerName,character,winner,reason,result,hp,arena,chars,names,matchTag,
     drop,accepted:()=>accepted++,audit,resetRound,resetRoom,resetMatch,pin,pinned,fromSide,envelope,hello,answer,opening,sync,rememberSent,resend,buffer,drain,queueIntro,

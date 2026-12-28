@@ -1,26 +1,19 @@
 // ---------- 联机：传输层（Supabase 广播频道；没设置时用同浏览器的 BroadcastChannel） ----------
-let wire = null;
+let wire = null, roomJoinSerial=0;
 function loadScript(src) {
   if (window.supabase) return Promise.resolve();
   return new Promise((ok, fail) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => fail(new Error('script')); document.head.appendChild(s); });
 }
-async function wireOpen(room, onMsg) {
-  const name = 'mb:' + room;
-  if (ONLINE.SUPABASE_URL && ONLINE.SUPABASE_KEY) {
-    await loadScript(ONLINE.LIB);
-    const sb = window.supabase.createClient(ONLINE.SUPABASE_URL, ONLINE.SUPABASE_KEY);
-    const ch = sb.channel(name, { config: { broadcast: { self: false } } });
-    ch.on('broadcast', { event:'m' }, ({ payload }) => onMsg(payload));
-    await new Promise((ok, fail) => {
-      const to = setTimeout(() => fail(new Error('timeout')), 8000);
-      ch.subscribe(st => { if (st === 'SUBSCRIBED') { clearTimeout(to); ok(); } else if (st === 'CHANNEL_ERROR' || st === 'TIMED_OUT') { clearTimeout(to); fail(new Error(st)); } });
-    });
-    wire = { send: m => ch.send({ type:'broadcast', event:'m', payload:m }), close: () => sb.removeChannel(ch) };
-  } else {
-    const bc = new BroadcastChannel(name);
-    bc.onmessage = e => onMsg(e.data);
-    wire = { send: m => bc.postMessage(m), close: () => bc.close() };
+async function wireOpen(room, onMsg, {create=false,watch=false}={}) {
+  if (RoomAccess.enabled()) {
+    wire=await RoomAccess.open({code:room,watch,create,onMsg});
+    return wire.info;
   }
+  // Explicit no-Supabase developer mode only. Never fallback on auth or RLS failure.
+  const bc=new BroadcastChannel('mb:'+room);
+  bc.onmessage=e=>onMsg(e.data);
+  wire={send:m=>bc.postMessage(m),close:()=>bc.close()};
+  return null;
 }
 const netSend = m => { if (wire) wire.send({ ...m, id:S.id }); };
 const sendHello = () => { const p = S.pick[S.me || 'L']; netSend({ t:'hello', qv:QuestionEngine.VERSION, mv:Match.VERSION, streak:Progress.get().streak, mid:S.match?.id||null, ra:S.match?.attempt||0, rr:!!(S.match&&S.match.last?.attempt===S.match.attempt), ack:!S.spectator&&S.match&&S.me?S.teams[other(S.me)].answered:0, name:S.name, ts:S.joinedAt, c:p.c, ready:p.ready, f:S.phase !== 'idle', spec:S.spectator }); };
@@ -32,10 +25,10 @@ function roster() {
   if(pins)return ['L','R'].map(t=>list.find(x=>x.id===pins[t])).filter(Boolean);
   return list.sort((a,b)=>a.ts-b.ts||(a.id<b.id?-1:1));
 }
-function oppPeer() { const pins=SecurityGuard.pinned();if(pins&&S.me)return roster().find(x=>x.id===pins[other(S.me)]);const r = roster(), i = r.findIndex(x => x.me); return r[i === 0 ? 1 : 0]?.me ? undefined : r[i === 0 ? 1 : 0]; }
+function oppPeer() { if(RoomAccess.room()&&S.me)return roster().find(x=>x.id===RoomAccess.playerId(other(S.me)));const pins=SecurityGuard.pinned();if(pins&&S.me)return roster().find(x=>x.id===pins[other(S.me)]);const r = roster(), i = r.findIndex(x => x.me); return r[i === 0 ? 1 : 0]?.me ? undefined : r[i === 0 ? 1 : 0]; }
 // 在线时对手的选择来自对方发来的 hello
 function pickOf(t) {
-  if (S.spectator) { const pins=SecurityGuard.pinned(),p=pins?roster().find(x=>x.id===pins[t]):roster()[t==='L'?0:1]; return p ? { c:p.c ?? 0, ready:!!p.ready } : null; }
+  if (S.spectator) { const pins=SecurityGuard.pinned(),p=RoomAccess.room()?roster().find(x=>x.id===RoomAccess.playerId(t)):pins?roster().find(x=>x.id===pins[t]):roster()[t==='L'?0:1]; return p ? { c:p.c ?? 0, ready:!!p.ready } : null; }
   if (!S.online || t === S.me) return S.pick[t];
   const o = oppPeer(); return o ? { c:o.c ?? 0, ready:!!o.ready } : null;
 }
@@ -43,6 +36,11 @@ const canControl = t => !S.online || t === S.me;
 
 function updateRoles() {
   if (!S.online || S.phase !== 'idle') return;
+  if(RoomAccess.room()){
+    const r=roster();
+    if(S.spectator){S.names={L:r.find(x=>x.id===RoomAccess.playerId('L'))?.name||'',R:r.find(x=>x.id===RoomAccess.playerId('R'))?.name||''};return}
+    S.me=RoomAccess.side();S.names[S.me]=S.name;S.names[other(S.me)]=r.find(x=>x.id===RoomAccess.playerId(other(S.me)))?.name||'';return;
+  }
   if (S.spectator) { const r = roster(); S.names = { L:r[0]?.name || '', R:r[1]?.name || '' }; return; }
   const r = roster(), i = r.findIndex(x => x.me);
   if (i >= 2) return leaveWith('joinFull');
@@ -52,25 +50,33 @@ function updateRoles() {
   S.names[me] = S.name; S.names[other(me)] = o && !o.me ? o.name : '';
 }
 
-async function joinRoom() {
+async function joinRoom(create=false) {
   if(S.online||S.joinMsg==='joinConnecting')return;
-  const spec = S.spectator, room = $('#roomIn').value.trim().slice(0, 24);
-  const name = $('#nameIn').value.trim().slice(0, 12) || (spec ? T[S.lang].teacher : '');
-  if (!SecurityGuard.playerName(name) || !room) { S.joinMsg = spec ? 'specNeed' : 'joinNeed'; return render(); }
-  if (!spec) try { localStorage.setItem('mb-name', name); } catch (e) {}
-  S.joinMsg = 'joinConnecting'; render();
-  try { await wireOpen(room, onNet); } catch (e) { wire = null; S.joinMsg = 'joinFail'; return render(); }
+  const spec=S.spectator,secure=RoomAccess.enabled();
+  if(create&&(!secure||spec))return;
+  const room=secure?RoomAccess.normalizeCode($('#roomIn').value):$('#roomIn').value.trim().slice(0,24);
+  const name=$('#nameIn').value.trim().slice(0,12)||(spec?T[S.lang].teacher:'');
+  if(!SecurityGuard.playerName(name)){S.joinMsg='joinNameNeed';return render()}
+  if(!create&&(secure?!RoomAccess.validCode(room):!room)){S.joinMsg=secure?'roomInvalid':spec?'specNeed':'joinNeed';return render()}
+  if(!spec)try{localStorage.setItem('mb-name',name)}catch(e){}
+  const attempt=++roomJoinSerial;S.joinMsg='joinConnecting';render();
+  let info;
+  try{info=await wireOpen(room,onNet,{create,watch:spec})}
+  catch(e){if(attempt!==roomJoinSerial)return;wire=null;S.joinMsg=e?.roomError||'joinFail';render();return}
+  if(attempt!==roomJoinSerial)return;
+  if(S.screen!=='join'||S.joinMsg!=='joinConnecting'){if(wire){wire.close();wire=null}return}
   SecurityGuard.resetRoom();
-  Object.assign(S, { online:true, name, room, joinedAt:Date.now(), peers:Object.create(null), me:spec ? null : 'L', joinMsg:'' });
-  S.pick = { L:{ c:0, ready:false }, R:{ c:1, ready:false } };
-  S.names = { L:spec ? '' : name, R:'' };
-  sendHello();
-  S.helloTimer = setInterval(() => { sendHello(); updateRoles(); if (S.screen === 'select') render(); }, 1500);
-  go('select');
+  const me=info?RoomAccess.side():spec?null:'L';
+  Object.assign(S,{online:true,name,room:info?info.label:room,id:info?info.id:RoomAccess.baseId,joinedAt:info?info.joinedAt:Date.now(),peers:Object.create(null),me,joinMsg:''});
+  S.pick={L:{c:0,ready:false},R:{c:1,ready:false}};
+  S.names={L:me==='L'?name:'',R:me==='R'?name:''};
+  sendHello();S.helloTimer=setInterval(()=>{sendHello();updateRoles();if(S.screen==='select')render()},1500);
+  go('select');if(create&&info)RoomAccess.showInvite();
 }
 function leaveRoom() {
+  roomJoinSerial++;
   if (wire) { netSend({ t:'leave' }); wire.close(); wire = null; }
-  clearInterval(S.helloTimer); S.helloTimer = null; SecurityGuard.resetRoom();S.peers=Object.create(null); S.online = false; S.me = null; S.spectator = false;
+  clearInterval(S.helloTimer); S.helloTimer = null; SecurityGuard.resetRoom();S.peers=Object.create(null); S.online = false; S.me = null; S.spectator = false; S.id=RoomAccess.baseId; RoomAccess.close();
 }
 function leaveWith(msgKey) { toMenu(); S.joinMsg = msgKey; go('join'); }
 
@@ -128,7 +134,7 @@ function receiveNet(m){
   if(known.spec||known.mv!==Match.VERSION)return G.drop('peerRoleVersion');
   const from=S.spectator?known:oppPeer();
   if(!from||!S.spectator&&m.id!==from.id)return G.drop('opponent');
-  const fromSide=pins?G.fromSide(m.id):S.spectator?(roster()[0]?.id===m.id?'L':roster()[1]?.id===m.id?'R':null):other(S.me);
+  const fromSide=RoomAccess.room()?RoomAccess.sideForId(m.id):pins?G.fromSide(m.id):S.spectator?(roster()[0]?.id===m.id?'L':roster()[1]?.id===m.id?'R':null):other(S.me);
   if(!fromSide)return G.drop('senderSide');
   const host=fromSide==='L';
   // Validate before updating liveness or any game state.
@@ -171,7 +177,7 @@ function sendSync() {
 function onSync(m,from){
   const t=m.s;if(!SecurityGuard.sync(m))return SecurityGuard.drop('syncValidation');
   if(m.go?.qv!==QuestionEngine.VERSION||!QuestionEngine.isDeck(m.go.order))return warnQuestionVersion();
-  const pins=SecurityGuard.pinned(),host=pins?pins.L===m.id:roster()[0]?.id===m.id;
+  const pins=SecurityGuard.pinned(),host=RoomAccess.room()?RoomAccess.sideForId(m.id)==='L':pins?pins.L===m.id:roster()[0]?.id===m.id;
   const need=!S.match||S.match.id===m.mid&&m.ra>S.match.attempt;
   if(need){
     if(!host||t!=='L'||!SecurityGuard.pin(roster()))return;
