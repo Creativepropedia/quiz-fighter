@@ -1,0 +1,175 @@
+/* Money Battle V8.1 — approved C+ red/blue console; scoped to main menu only. */
+#game{--mb81-menu-css:1}
+
+#game.mb81-menu-ready #scr-menu .menuCard{width:min(548px,100%);display:block;position:relative;z-index:2;text-align:center}
+#game.mb81-menu-ready #scr-menu .menuCard h1{font-size:clamp(43px,9vh,83px);line-height:1.04;margin:0}
+#game.mb81-menu-ready #scr-menu .menuCard .sub{font-size:16px;letter-spacing:.28em;margin:7px 0 17px}
+:root[lang=en] #game.mb81-menu-ready #scr-menu .menuCard h1{font:400 clamp(34px,6.1vh,55px)/1.15 "MB Arcade Latin",var(--mb-cjk);letter-spacing:.02em}
+:root[lang=en] #game.mb81-menu-ready #scr-menu .menuCard .sub{font:400 15px var(--mb-cjk);letter-spacing:.12em}
+#game.mb81-menu-ready #scr-menu .mb81-console{position:relative;isolation:isolate;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0;background:#070a15;padding:9px 9px 13px;box-shadow:0 9px #080815,0 13px #050713;clip-path:polygon(0 12px,6px 12px,6px 6px,12px 6px,12px 0,calc(100% - 12px) 0,calc(100% - 12px) 6px,calc(100% - 6px) 6px,calc(100% - 6px) 12px,100% 12px,100% calc(100% - 12px),calc(100% - 6px) calc(100% - 12px),calc(100% - 6px) calc(100% - 6px),calc(100% - 12px) calc(100% - 6px),calc(100% - 12px) 100%,12px 100%,12px calc(100% - 6px),6px calc(100% - 6px),6px calc(100% - 12px),0 calc(100% - 12px))}
+#game.mb81-menu-ready #scr-menu .mb81-console::before{content:"";position:absolute;inset:3px 3px 7px;z-index:-2;background:linear-gradient(#8491ac 0 3px,#333b53 3px 8px,#1b2236 8px calc(100% - 8px),#0f1527 calc(100% - 8px));clip-path:inherit}
+#game.mb81-menu-ready #scr-menu .mb81-console::after{content:"";position:absolute;inset:9px 9px 13px;z-index:-1;pointer-events:none;background:linear-gradient(115deg,#b34c6324 0 30%,transparent 30% 70%,#3b9ada21 70%),repeating-linear-gradient(0deg,#ffffff05 0 1px,transparent 1px 6px);border:2px solid #34415b;box-shadow:inset 2px 2px #0b0e1c,inset -2px -2px #51607b33}
+#game.mb81-menu-ready #scr-menu .mb81-mode,#game.mb81-menu-ready #scr-menu .mb81-teacher{font-family:inherit;border:0;background:none;cursor:pointer}
+#game.mb81-menu-ready #scr-menu .mb81-mode{--accent:#ff5d4c;--soft:#ffc0a1;--trace:#a82d39;--case:#572c37;--gx:0;position:relative;isolation:isolate;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;min-width:0;min-height:0;padding:15px 12px 14px;margin:0;color:#f9f3f4;outline:none;touch-action:manipulation}
+#game.mb81-menu-ready #scr-menu .mb81-mode.online{--accent:#59c7ff;--soft:#c9f5ff;--trace:#215eae;--case:#233d58}
+#game.mb81-menu-ready #scr-menu .mb81-mode:not(.online){border-right:2px solid #0b0f1e}
+#game.mb81-menu-ready #scr-menu .mb81-mode.online{border-left:2px solid #4c59734c}
+#game.mb81-menu-ready #scr-menu .mb81-mode::before{content:"";position:absolute;inset:12px 8px 10px;z-index:-1;pointer-events:none;background:radial-gradient(ellipse at 50% 35%,var(--case) 0%,transparent 63%);opacity:.65}
+#game.mb81-menu-ready #scr-menu .mb81-mode .mb81-edge{position:absolute;left:7px;right:7px;height:4px;top:5px;background:linear-gradient(90deg,var(--trace) 0 10%,var(--accent) 10% 26%,var(--trace) 26% 100%);box-shadow:0 1px #080d1b;opacity:.85;pointer-events:none}
+#game.mb81-menu-ready #scr-menu .mb81-mode.online .mb81-edge{background:linear-gradient(90deg,var(--trace) 0 74%,var(--accent) 74% 90%,var(--trace) 90%)}
+#game.mb81-menu-ready #scr-menu .mb81-mode .mb81-hardpoint{position:absolute;top:13px;left:11px;width:6px;height:6px;background:#647088;box-shadow:inset 2px 2px #a2aec0,inset -2px -2px #242d42,0 1px #070911}
+#game.mb81-menu-ready #scr-menu .mb81-mode.online .mb81-hardpoint{left:auto;right:11px}
+#game.mb81-menu-ready #scr-menu .mb81-mode .mb81-trigger{position:relative;display:block;flex:none;--switch-size:clamp(119px,33vw,176px);width:var(--switch-size);height:var(--switch-size);margin:4px auto 10px;image-rendering:pixelated;isolation:isolate;pointer-events:none}
+#game.mb81-menu-ready #scr-menu .mb81-trigger .mb81-socket,#game.mb81-menu-ready #scr-menu .mb81-trigger .mb81-cap{position:absolute;inset:0;width:100%;height:100%;display:block;image-rendering:pixelated}
+#game.mb81-menu-ready #scr-menu .mb81-trigger .mb81-cap{transform:translateY(0);transition:transform 85ms cubic-bezier(.14,.83,.45,1.1),filter 90ms;z-index:2;will-change:transform}
+#game.mb81-menu-ready #scr-menu .mb81-trigger .mb81-socket{z-index:0}
+#game.mb81-menu-ready #scr-menu .mb81-trigger .mb81-halo{position:absolute;inset:13%;border:2px solid var(--accent);border-radius:50%;opacity:0;box-shadow:0 0 14px var(--accent),inset 0 0 8px var(--accent);z-index:1;transition:opacity 90ms}
+#game.mb81-menu-ready #scr-menu .mb81-mode:is(:hover,:focus-visible) .mb81-halo{opacity:.6}
+#game.mb81-menu-ready #scr-menu .mb81-mode:is(:hover,:focus-visible) .mb81-cap{filter:brightness(1.12)}
+#game.mb81-menu-ready #scr-menu .mb81-mode:focus-visible{outline:2px solid var(--soft);outline-offset:-4px}
+#game.mb81-menu-ready #scr-menu .mb81-mode.pressed .mb81-cap,#game.mb81-menu-ready #scr-menu .mb81-mode:active .mb81-cap{transform:translateY(8%);filter:brightness(.88);transition-duration:0ms}
+#game.mb81-menu-ready #scr-menu .mb81-mode.pressed .mb81-halo,#game.mb81-menu-ready #scr-menu .mb81-mode:active .mb81-halo{opacity:1}
+#game.mb81-menu-ready #scr-menu .mb81-mode .mb81-copy{position:relative;display:flex;flex-direction:column;gap:5px;min-width:0;max-width:100%;text-align:center;pointer-events:none}
+#game.mb81-menu-ready #scr-menu .mb81-mode b{display:block;font-weight:400;font-size:clamp(22px,5vw,29px);line-height:1.16;letter-spacing:.02em;color:var(--soft);text-shadow:0 3px #080b17,1px 0 #080b17,-1px 0 #080b17;overflow-wrap:anywhere}
+#game.mb81-menu-ready #scr-menu .mb81-mode small{display:block;font-size:clamp(12px,2.6vw,14px);line-height:1.35;color:#c0cadc;overflow-wrap:anywhere}
+#game.mb81-menu-ready #scr-menu .mb81-mode .mb81-leds{display:flex;gap:4px;margin-top:10px;pointer-events:none;height:4px}
+#game.mb81-menu-ready #scr-menu .mb81-mode .mb81-leds i{width:13px;height:4px;background:var(--trace);box-shadow:0 2px #080b15}
+#game.mb81-menu-ready #scr-menu .mb81-mode .mb81-leds i:first-child,#game.mb81-menu-ready #scr-menu .mb81-mode.online .mb81-leds i:last-child{background:var(--accent);box-shadow:0 0 6px var(--trace),0 2px #080b15}
+#game.mb81-menu-ready #scr-menu .mb81-mode.pressed .mb81-leds i,#game.mb81-menu-ready #scr-menu .mb81-mode:active .mb81-leds i{background:var(--soft)}
+#game.mb81-menu-ready #scr-menu .mb81-burst{position:absolute;inset:0;z-index:4;pointer-events:none;overflow:visible}
+#game.mb81-menu-ready #scr-menu .mb81-burst i{position:absolute;left:50%;top:49%;height:4px;width:10px;opacity:0;background:var(--soft);box-shadow:0 0 4px var(--accent);transform:translate(-50%,-50%) rotate(var(--angle)) translateX(24px)}
+#game.mb81-menu-ready #scr-menu .mb81-mode.fire .mb81-burst i{animation:mb81-arcSpark .31s steps(5,end) both}
+@keyframes mb81-arcSpark{0%{transform:translate(-50%,-50%) rotate(var(--angle)) translateX(calc(var(--switch-size)*.28));opacity:0}16%{opacity:1}100%{transform:translate(-50%,-50%) rotate(var(--angle)) translateX(calc(var(--switch-size)*.65));opacity:0}}
+#game.mb81-menu-ready #scr-menu .mb81-mode.fire .mb81-halo{animation:mb81-arcRing .24s steps(4,end) both}
+@keyframes mb81-arcRing{0%,100%{opacity:0}25%{opacity:1}}
+#game.mb81-menu-ready #scr-menu .mb81-teacher{position:relative;display:grid;grid-template-columns:22px 1fr 16px;align-items:center;gap:9px;width:100%;min-height:53px;margin-top:15px;padding:10px 15px 12px;color:#e2d8ff;background:linear-gradient(180deg,#69758c 0 3px,#30384e 3px 50%,#242b42 50% calc(100% - 4px),#11182b calc(100% - 4px));border:3px solid #090c1a;box-shadow:0 5px #090b17,inset 2px 0 #5d688466,inset -2px 0 #111a2d;clip-path:polygon(0 5px,5px 5px,5px 0,calc(100% - 5px) 0,calc(100% - 5px) 5px,100% 5px,100% calc(100% - 5px),calc(100% - 5px) calc(100% - 5px),calc(100% - 5px) 100%,5px 100%,5px calc(100% - 5px),0 calc(100% - 5px));font-size:clamp(15px,3.3vw,19px);transition:transform 80ms}
+#game.mb81-menu-ready #scr-menu .mb81-teacher .mb81-statusdot{width:12px;height:12px;justify-self:center;background:#b5a2e8;box-shadow:inset 2px 2px #e8daff,inset -2px -2px #5d477e,0 0 8px #b5a2e85c,0 2px #080a16;pointer-events:none}
+#game.mb81-menu-ready #scr-menu .mb81-teacher .mb81-chevron{height:13px;width:10px;justify-self:center;background:#c9b9f2;clip-path:polygon(0 0,40% 0,40% 20%,70% 20%,70% 40%,100% 40%,100% 60%,70% 60%,70% 80%,40% 80%,40% 100%,0 100%,0 60%,35% 60%,35% 40%,0 40%);pointer-events:none}
+#game.mb81-menu-ready #scr-menu .mb81-teacher:is(:hover,:focus-visible){filter:brightness(1.18)}
+#game.mb81-menu-ready #scr-menu .mb81-teacher.pressed,#game.mb81-menu-ready #scr-menu .mb81-teacher:active{transform:translateY(3px);box-shadow:0 2px #090b17}
+@media(max-width:480px){
+#game.mb81-menu-ready #scr-menu .menuCard h1{font-size:clamp(43px,13vw,66px)}
+#game.mb81-menu-ready #scr-menu .mb81-console{padding:7px 7px 10px}
+#game.mb81-menu-ready #scr-menu .mb81-console::after{inset:7px 7px 10px}
+#game.mb81-menu-ready #scr-menu .mb81-mode{padding:13px 6px 11px}
+#game.mb81-menu-ready #scr-menu .mb81-mode .mb81-trigger{--switch-size:clamp(98px,37vw,150px);margin:3px auto 8px}
+#game.mb81-menu-ready #scr-menu .mb81-mode .mb81-edge{left:5px;right:5px;top:5px}
+#game.mb81-menu-ready #scr-menu .mb81-mode .mb81-hardpoint{width:5px;height:5px;left:7px;top:12px}
+#game.mb81-menu-ready #scr-menu .mb81-mode.online .mb81-hardpoint{right:7px}
+#game.mb81-menu-ready #scr-menu .mb81-mode b{font-size:clamp(19px,5.5vw,25px)}
+#game.mb81-menu-ready #scr-menu .mb81-mode small{font-size:12px}
+#game.mb81-menu-ready #scr-menu .mb81-mode .mb81-copy{gap:5px}
+#game.mb81-menu-ready #scr-menu .mb81-mode .mb81-leds{margin-top:8px}
+#game.mb81-menu-ready #scr-menu .mb81-teacher{margin-top:12px;min-height:50px}}
+@media(max-height:530px) and (orientation:landscape){
+#game.mb81-menu-ready #scr-menu .menuCard{width:min(440px,75%)}
+#game.mb81-menu-ready #scr-menu .menuCard h1{font-size:35px}
+:root[lang=en] #game.mb81-menu-ready #scr-menu .menuCard h1{font-size:27px}
+#game.mb81-menu-ready #scr-menu .menuCard .sub{font-size:11px;margin:3px 0 7px}
+#game.mb81-menu-ready #scr-menu .mb81-console{padding:6px 6px 9px}
+#game.mb81-menu-ready #scr-menu .mb81-console::after{inset:6px 6px 9px}
+#game.mb81-menu-ready #scr-menu .mb81-mode{padding:6px 8px 7px}
+#game.mb81-menu-ready #scr-menu .mb81-mode .mb81-trigger{--switch-size:clamp(66px,23vh,109px);margin:1px auto 2px;}
+#game.mb81-menu-ready #scr-menu .mb81-mode .mb81-edge{height:3px;top:1px}
+#game.mb81-menu-ready #scr-menu .mb81-mode .mb81-hardpoint{top:7px}
+#game.mb81-menu-ready #scr-menu .mb81-mode b{font-size:clamp(16px,5.3vh,22px)}
+#game.mb81-menu-ready #scr-menu .mb81-mode small{font-size:11px;line-height:1.16}
+#game.mb81-menu-ready #scr-menu .mb81-mode .mb81-copy{gap:3px}
+#game.mb81-menu-ready #scr-menu .mb81-mode .mb81-leds{margin-top:5px;height:3px}
+#game.mb81-menu-ready #scr-menu .mb81-mode .mb81-leds i{height:3px}
+#game.mb81-menu-ready #scr-menu .mb81-teacher{margin-top:8px;min-height:44px;font-size:15px;padding:6px 9px 8px}}
+@media(max-height:345px) and (orientation:landscape){
+#game.mb81-menu-ready #scr-menu .menuCard h1{font-size:29px}
+#game.mb81-menu-ready #scr-menu .mb81-mode .mb81-trigger{--switch-size:69px}
+#game.mb81-menu-ready #scr-menu .menuCard .sub{margin:1px 0 4px}
+#game.mb81-menu-ready #scr-menu .mb81-mode .mb81-copy{gap:2px}
+#game.mb81-menu-ready #scr-menu .mb81-mode small{font-size:10px}
+#game.mb81-menu-ready #scr-menu .mb81-teacher{margin-top:5px;min-height:38px}
+#game.mb81-menu-ready #scr-menu .mb81-mode .mb81-leds{display:none}}
+@media(prefers-reduced-motion:reduce){
+#game.mb81-menu-ready #scr-menu .mb81-burst,#game.mb81-menu-ready #scr-menu .mb81-halo{display:none!important}
+#game.mb81-menu-ready #scr-menu .mb81-trigger .mb81-cap{transition:none!important}}
+
+
+/* Reconcile the previous menu-only selectors and preserve the original settings and progress. */
+#game.mb81-menu-ready #scr-menu .menuCard{display:flex;flex-direction:column;gap:0;min-width:0;max-width:100%;font-family:var(--mb-cjk)}
+#game.mb81-menu-ready #scr-menu .menuCard h1{font-family:var(--mb-cjk);font-weight:400}
+:root[lang=en] #game.mb81-menu-ready #scr-menu .menuCard h1{font-family:"MB Arcade Latin",var(--mb-cjk);font-size:clamp(31px,6vh,55px);letter-spacing:.02em}
+#game.mb81-menu-ready #scr-menu .mb81-mode,#game.mb81-menu-ready #scr-menu .mb81-mode.online{border-radius:0;border:0;background:none;box-shadow:none;transform:none;filter:none;width:100%;gap:0;align-items:center;justify-content:flex-start;font-weight:400}
+#game.mb81-menu-ready #scr-menu .mb81-mode:not(.online){border-right:2px solid #0b0f1e}
+#game.mb81-menu-ready #scr-menu .mb81-mode.online{border-left:2px solid #4c59734c}
+#game.mb81-menu-ready #scr-menu .mb81-mode::before{display:block;content:"";inset:12px 8px 10px;transform:none;animation:none!important;opacity:.65;pointer-events:none}
+#game.mb81-menu-ready #scr-menu .mb81-mode b,#game.mb81-menu-ready #scr-menu .mb81-mode small{font-weight:400;opacity:1}
+#game.mb81-menu-ready #scr-menu .mb81-mode:is(:hover,:focus-visible){filter:none}
+#game.mb81-menu-ready #scr-menu .mb81-mode:active{transform:none;box-shadow:none}
+#game.mb81-menu-ready #scr-menu .menuCard>.mb81-teacher{margin-bottom:10px;align-items:center;text-align:center;font-weight:400}
+#game.mb81-menu-ready #scr-menu #streakInfo,#game.mb81-menu-ready #scr-menu #guestHint{font-size:clamp(11px,1.9vh,14px);line-height:1.32;padding:3px 8px;margin:2px 0;max-width:100%;overflow-wrap:anywhere}
+#game.mb81-menu-ready #scr-menu #guestHint:empty{display:none}
+#game.mb81-menu-ready #scr-menu .menuCard>.ghost:not(.mb81-teacher){margin-top:6px}
+#game.mb81-menu-ready #scr-menu .mb81-teacher .mb81-label{min-width:0;overflow-wrap:anywhere}
+@media(max-width:480px){
+ #game.mb81-menu-ready #scr-menu .menuCard h1{font-size:clamp(43px,13vw,66px)}
+ :root[lang=en] #game.mb81-menu-ready #scr-menu .menuCard h1{font-size:clamp(30px,8.7vw,43px)}
+ #game.mb81-menu-ready #scr-menu .menuCard .sub{font-size:14px;margin-bottom:12px}
+ #game.mb81-menu-ready #scr-menu{padding-left:max(12px,env(safe-area-inset-left,0px));padding-right:max(12px,env(safe-area-inset-right,0px))}
+ #game.mb81-menu-ready #scr-menu .menuCard>.mb81-teacher{margin-bottom:7px}
+}
+@media(max-height:530px) and (orientation:landscape){
+ #game.mb81-menu-ready #scr-menu{padding-top:max(50px,calc(env(safe-area-inset-top,0px) + 38px));padding-bottom:max(6px,env(safe-area-inset-bottom,0px));align-items:start}
+ #game.mb81-menu-ready #scr-menu .menuCard{width:min(440px,75%);margin:0 auto}
+ #game.mb81-menu-ready #scr-menu .menuCard h1{font-size:32px}
+ :root[lang=en] #game.mb81-menu-ready #scr-menu .menuCard h1{font-size:27px}
+ #game.mb81-menu-ready #scr-menu .menuCard>.sub{font-size:11px;margin:2px 0 6px}
+ #game.mb81-menu-ready #scr-menu .menuCard>.mb81-teacher{margin-top:7px;margin-bottom:3px}
+ #game.mb81-menu-ready #scr-menu #streakInfo,#game.mb81-menu-ready #scr-menu #guestHint{font-size:10px;line-height:1.16;padding:2px 5px;margin:1px 0}
+}
+@media(max-height:345px) and (orientation:landscape){
+ #game.mb81-menu-ready #scr-menu{padding-top:max(45px,calc(env(safe-area-inset-top,0px) + 34px))}
+ #game.mb81-menu-ready #scr-menu .menuCard h1{font-size:27px}
+ #game.mb81-menu-ready #scr-menu .mb81-mode .mb81-trigger{--switch-size:65px}
+ #game.mb81-menu-ready #scr-menu .menuCard>.mb81-teacher{min-height:44px;padding-block:5px}
+}
+@media(max-width:350px) and (orientation:portrait){
+ #game.mb81-menu-ready #scr-menu .mb81-mode .mb81-trigger{--switch-size:105px}
+ #game.mb81-menu-ready #scr-menu .mb81-mode{padding-top:8px;padding-bottom:8px}
+ #game.mb81-menu-ready #scr-menu .menuCard .sub{margin-bottom:8px}
+}
+
+/* T1 impact slash adapted from the owner's preview. No VS / combat styles touched. */
+#game.mb81-transition-active .mb-v5-transition{display:none!important}
+#mb81-slash{display:none;position:absolute;inset:0;z-index:31;overflow:hidden;isolation:isolate;pointer-events:none}
+#mb81-slash.run{display:block}
+#mb81-slash.run.block{pointer-events:auto;touch-action:none}
+#mb81-slash>*{position:absolute;pointer-events:none}
+#mb81-slash .mb81-shield{inset:0;background:#05060f;display:none}
+#mb81-slash.covered .mb81-shield{display:block}
+#mb81-slash .mb81-lines{inset:0;background:repeating-conic-gradient(from 0deg at var(--cx) var(--cy),#ffffffdf 0 1.6deg,transparent 1.6deg 7deg);-webkit-mask:radial-gradient(circle at var(--cx) var(--cy),transparent 0 8%,#000 10%);mask:radial-gradient(circle at var(--cx) var(--cy),transparent 0 8%,#000 10%);animation:mb81-impact-lines .5s steps(6,end) forwards}
+#mb81-slash .mb81-ring{left:var(--cx);top:var(--cy);width:40px;height:40px;transform:translate(-50%,-50%) scale(.2);border:10px solid #fff;border-radius:50%;box-shadow:0 0 0 6px #ffc83d;animation:mb81-impact-ring .5s steps(7,end) forwards}
+#mb81-slash .mb81-flash{inset:0;background:#fff;opacity:0;animation:mb81-impact-flash .22s steps(3,end) forwards}
+#mb81-slash .mb81-cut{inset:-10%;background:linear-gradient(100deg,#ffc83d 0 3%,#05060f 3% 97%,#38a3ff 97%);clip-path:polygon(-30% 0,-30% 0,-50% 100%,-50% 100%);animation:mb81-impact-cut .84s steps(12,end) .22s forwards}
+@keyframes mb81-impact-flash{0%{opacity:.58}60%{opacity:.28}100%{opacity:0}}
+@keyframes mb81-impact-lines{0%{clip-path:circle(10% at var(--cx) var(--cy));opacity:.95}100%{clip-path:circle(150% at var(--cx) var(--cy));opacity:0}}
+@keyframes mb81-impact-ring{0%{transform:translate(-50%,-50%) scale(.2);opacity:1}100%{transform:translate(-50%,-50%) scale(28);opacity:0}}
+@keyframes mb81-impact-cut{0%{clip-path:polygon(-30% 0,-10% 0,-30% 100%,-50% 100%)}38%{clip-path:polygon(-10% 0,130% 0,110% 100%,-30% 100%)}62%{clip-path:polygon(-10% 0,130% 0,110% 100%,-30% 100%)}100%{clip-path:polygon(130% 0,150% 0,130% 100%,110% 100%)}}
+#game #scr-menu.mb81-impact-shake{animation:mb81-impact-shake .34s steps(8,end)}
+@keyframes mb81-impact-shake{0%,100%{transform:translate(0,0)}12%{transform:translate(-9px,4px)}25%{transform:translate(8px,-5px)}38%{transform:translate(-7px,-3px)}50%{transform:translate(5px,4px)}62%{transform:translate(-4px,1px)}75%{transform:translate(2px,-2px)}}
+@media(prefers-reduced-motion:reduce){#mb81-slash{display:none!important}#game #scr-menu.mb81-impact-shake{animation:none!important}}
+#mb81-slash.press-only>*{display:none}
+
+/* Short landscape on phones: side sprites are already hidden, so widen the console. */
+@media(max-width:759px) and (max-height:530px) and (orientation:landscape){
+ #game.mb81-menu-ready #scr-menu .menuCard{width:min(480px,88%)}
+ #game.mb81-menu-ready #scr-menu .mb81-mode .mb81-trigger{--switch-size:clamp(64px,21vh,102px)}
+ #game.mb81-menu-ready #scr-menu .mb81-mode small{font-size:10px}
+ #game.mb81-menu-ready #scr-menu #guestHint{font-size:10px;line-height:1.12}
+}
+
+@media(max-width:759px) and (max-height:345px) and (orientation:landscape){
+ #game.mb81-menu-ready #scr-menu{padding-top:max(42px,calc(env(safe-area-inset-top,0px) + 32px))}
+ #game.mb81-menu-ready #scr-menu .menuCard h1{font-size:25px}
+ #game.mb81-menu-ready #scr-menu .menuCard>.sub{font-size:10px;margin:1px 0 3px}
+ #game.mb81-menu-ready #scr-menu .mb81-mode .mb81-trigger{--switch-size:59px}
+ #game.mb81-menu-ready #scr-menu .mb81-mode{padding:5px 7px 5px}
+ :root[lang=en] #game.mb81-menu-ready #scr-menu .mb81-mode b{font-family:"MB Arcade Latin",var(--mb-cjk);font-size:14px}
+ #game.mb81-menu-ready #scr-menu .menuCard>.mb81-teacher{margin-top:5px;margin-bottom:1px}
+}

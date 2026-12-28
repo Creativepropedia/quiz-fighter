@@ -73,7 +73,7 @@
    }
    step();
  }
- function mode(g){end();state='mode';ownUI();ov.className='on mode';g.Sfx.playUI?.('shutter',.52);after(end,780)}
+ function mode(g){end();if(window.MoneyBattleMenu?.ownsHomeSelect())return;state='mode';ownUI();ov.className='on mode';g.Sfx.playUI?.('shutter',.52);after(end,780)}
  function clash(g){
    end();ownUI();state='clash';clashes++;startAt=performance.now();const token=generation;
    ov.className='on clash';root.classList.add('mb71-covered');

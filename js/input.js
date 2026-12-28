@@ -34,12 +34,17 @@ function uiButtonSound(b){
   if(Sfx.playUI)Sfx.playUI(cue,cue==='ready'?.85:cue==='click'?.60:.75);
   else Sfx.play('click');
 }
+// V8.1: the three home buttons alone may wait behind a cosmetic impact cover.
+function activateButton(b) {
+  if (S.screen === 'menu' && window.MoneyBattleMenu?.activate(b, () => act(b), () => uiButtonSound(b))) return;
+  uiButtonSound(b); act(b);
+}
 document.addEventListener('pointerdown', e => {
   const b = e.target.closest?.('[data-act]');
   if (!b || e.button > 0) return;
-  e.preventDefault(); if (!b.disabled) { uiButtonSound(b); act(b); }
+  e.preventDefault(); if (!b.disabled) { activateButton(b); }
 });
-document.addEventListener('click', e => { const b = e.target.closest?.('[data-act]'); if (b && e.detail === 0 && !b.disabled) { uiButtonSound(b); act(b); } });
+document.addEventListener('click', e => { const b = e.target.closest?.('[data-act]'); if (b && e.detail === 0 && !b.disabled) { activateButton(b); } });
 document.addEventListener('contextmenu', e => { if (e.target.closest?.('[data-act]')) e.preventDefault(); });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches?.('#nameIn,#roomIn')) joinRoom(); });
 addEventListener('pagehide', () => {
