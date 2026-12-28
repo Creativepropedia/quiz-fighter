@@ -1,15 +1,23 @@
-/* Money Battle V7.5.2. Server-issued room membership + role-bound private channels.
+/* Money Battle V7.5.4. Dual room admission + role-bound private channels.
    No game messages are written to the database. No insecure automatic fallback. */
 const RoomAccess = (() => {
   'use strict';
-  const VERSION='7.5.2', PREFIX='mb752:', ROLES=['p1','p2','teacher'];
+  const VERSION='7.5.4', CLASS_API_VERSION='7.5.3', SECURE_API_VERSION='7.5.2', PREFIX='mb752:', ROLES=['p1','p2','teacher'];
   const ids={p1:'mb752_p1',p2:'mb752_p2',teacher:'mb752_teacher'};
   const times={p1:1,p2:2,teacher:3};
-  const validCode=x=>typeof x==='string'&&/^[0-9A-F]{24}$/.test(x);
-  const normalizeCode=x=>String(x??'').trim().replace(/[\s-]/g,'').toUpperCase();
+  const MODES=['classroom','secure'];
+  let selectedMode='classroom';
+  const mode=()=>selectedMode;
+  const validCode=(x,m=selectedMode)=>typeof x==='string'&&(m==='classroom'?/^[0-9]{4}$/.test(x):m==='secure'&&/^[0-9A-F]{24}$/.test(x));
+  const normalizeCode=(x,m=selectedMode)=>m==='classroom'?String(x??'').trim():String(x??'').trim().replace(/[\s-]/g,'').toUpperCase();
+  function prepareJoin(){selectedMode='classroom';const el=$('#roomIn');if(el)el.value=''}
+  function selectMode(m){
+    if(!MODES.includes(m)||S.screen!=='join'||S.joinMsg==='joinConnecting'||m===selectedMode)return;
+    selectedMode=m;$('#roomIn').value='';S.joinMsg='';render();
+  }
   const enabled=()=>!!(ONLINE.SUPABASE_URL&&ONLINE.SUPABASE_KEY);
   let client=null, current=null, channels=[], statuses=new Map(), active=false, generation=0;
-  let invite=null, lastError=null, bad=0, copyTimer=null;
+  let invite=null, lastError=null, bad=0, copyTimer=null, authInFlight=null, sessionReused=0, sessionCreated=0;
   const baseId=S.id;
   const sideForId=id=>id===ids.p1?'L':id===ids.p2?'R':null;
   const playerId=t=>t==='L'?ids.p1:ids.p2;
@@ -19,6 +27,11 @@ const RoomAccess = (() => {
   const err=(kind)=>Object.assign(new Error(kind),{roomError:kind});
   const classify=e=>{
     const x=String(e?.message||'')+' '+String(e?.code||'');
+    if(/MB_ADMISSION_RATE/.test(x))return 'roomAdmissionRate';
+    if(/MB_CREATE_PAUSED/.test(x))return 'roomCreatePaused';
+    if(/MB_SERVER_BUSY/.test(x))return 'roomServerBusy';
+    if(/MB_CLASS_RATE/.test(x))return 'roomClassRate';
+    if(/MB_CLASS_BUSY/.test(x))return 'roomClassBusy';
     if(/MB_ROOM_FULL/.test(x))return 'joinFull';
     if(/MB_TEACHER_FULL/.test(x))return 'roomTeacherFull';
     if(/MB_ROLE_LOCKED/.test(x))return 'roomRoleLocked';
@@ -34,27 +47,42 @@ const RoomAccess = (() => {
     try{const k='mb752_storage_test';sessionStorage.setItem(k,'1');sessionStorage.removeItem(k);return sessionStorage}
     catch(_){const store=new Map();return {getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)}}
   }
-  async function auth(){
-    await loadScript(ONLINE.LIB);
-    if(!client)client=window.supabase.createClient(ONLINE.SUPABASE_URL,ONLINE.SUPABASE_KEY,{
-      auth:{storage:sessionStore(),storageKey:'mb752-guest-auth',persistSession:true,autoRefreshToken:true,detectSessionInUrl:false}
-    });
-    let {data,error}=await client.auth.getSession();
-    if(error)throw err(classify(error));
-    let session=data?.session;
-    if(!session){
-      const res=await client.auth.signInAnonymously();
-      if(res.error)throw err(classify(res.error));
-      session=res.data?.session;
-    }
-    if(!session?.access_token||!session?.user?.id)throw err('joinFail');
-    await client.realtime.setAuth(session.access_token);
-    return client;
+  function auth(){
+    if(authInFlight)return authInFlight;
+    authInFlight=(async()=>{
+      await loadScript(ONLINE.LIB);
+      if(!client)client=window.supabase.createClient(ONLINE.SUPABASE_URL,ONLINE.SUPABASE_KEY,{
+        auth:{storage:sessionStore(),storageKey:'mb752-guest-auth',persistSession:true,autoRefreshToken:true,detectSessionInUrl:false}
+      });
+      let {data,error}=await client.auth.getSession();
+      if(error)throw err(classify(error));
+      let session=data?.session;
+      if(!session){
+        // Turnstile stays opt-in until the owner configures the same widget in Supabase Auth.
+        // Never put the secret in the browser. A configured challenge cannot silently fall back.
+        let captchaToken;
+        if(RoomProtection.configured()){
+          try{captchaToken=await RoomProtection.challenge()}catch(e){throw err(e?.roomError||'roomCaptchaFailed')}
+        }
+        const res=await client.auth.signInAnonymously(captchaToken?{options:{captchaToken}}:undefined);
+        if(res.error)throw err(classify(res.error));
+        session=res.data?.session;
+        sessionCreated++;
+      }else sessionReused++;
+      if(!session?.access_token||!session?.user?.id)throw err('joinFail');
+      await client.realtime.setAuth(session.access_token);
+      return client;
+    })().finally(()=>{authInFlight=null});
+    return authInFlight;
   }
   const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x);
-  function checkMembership(v,watch,create){
-    if(!v||v.version!==VERSION||!uuid(v.room_id)||!ROLES.includes(v.role)||!Number.isFinite(Date.parse(v.expires_at))||Date.parse(v.expires_at)<=Date.now())throw err('roomSetup');
-    if(watch!== (v.role==='teacher') || create&&(v.role!=='p1'||!validCode(v.player_code)||!validCode(v.teacher_code)))throw err('roomSetup');
+  function checkMembership(v,watch,create,m,code){
+    const expected=m==='classroom'?CLASS_API_VERSION:SECURE_API_VERSION;
+    if(!v||v.version!==expected||!uuid(v.room_id)||!ROLES.includes(v.role)||!Number.isFinite(Date.parse(v.expires_at))||Date.parse(v.expires_at)<=Date.now())throw err('roomSetup');
+    if(watch!==(v.role==='teacher')||create&&v.role!=='p1')throw err('roomSetup');
+    if(m==='classroom'){
+      if(v.mode!=='classroom'||!validCode(v.classroom_code,'classroom')||!create&&v.classroom_code!==code)throw err('roomSetup');
+    }else if(create&&(!validCode(v.player_code,'secure')||!validCode(v.teacher_code,'secure')))throw err('roomSetup');
   }
   // Source role comes from the authenticated private topic, never from payload.
   // A shared read-only teacher identity permits several viewers without turning
@@ -78,29 +106,33 @@ const RoomAccess = (() => {
     if(m.t==='hello'){v.spec=false;v.ts=times[role]}
     return v;
   }
-  function rememberInvite(v){
+  function rememberInvite(v,m){
     if(v.role!=='p1')return null;
+    if(m==='classroom')return {classroom:v.classroom_code};
     const key='mb752-invites:'+v.room_id;
-    if(validCode(v.player_code)&&validCode(v.teacher_code)){
+    if(validCode(v.player_code,'secure')&&validCode(v.teacher_code,'secure')){
       const value={player:v.player_code,teacher:v.teacher_code};
       try{sessionStorage.setItem(key,JSON.stringify(value))}catch(_){}
       return value;
     }
-    try{const value=JSON.parse(sessionStorage.getItem(key));if(validCode(value?.player)&&validCode(value?.teacher))return value}catch(_){}
+    try{const value=JSON.parse(sessionStorage.getItem(key));if(validCode(value?.player,'secure')&&validCode(value?.teacher,'secure'))return value}catch(_){}
     return null;
   }
-  async function open({code,watch,create,onMsg}){
+  async function open({code,watch,create,onMsg,mode:m=selectedMode}){
+    if(!MODES.includes(m)||!create&&!validCode(code,m))throw err('roomInvalid');
     if(active||current)throw err('joinFail');
     const g=++generation;
     try{
       const sb=await auth();
       if(g!==generation)throw err('joinFail');
-      const result=await (create?sb.rpc('mb752_create_room'):sb.rpc('mb752_join_room',{code,watch}));
+      const rpc=m==='classroom'?(create?'mb753_create_classroom':'mb753_join_classroom'):(create?'mb752_create_room':'mb752_join_room');
+      const result=await (create?sb.rpc(rpc):sb.rpc(rpc,{code,watch}));
       if(result.error)throw err(classify(result.error));
       if(g!==generation)throw err('joinFail');
-      const v=result.data;checkMembership(v,watch,create);
-      current=Object.freeze({role:v.role,roomId:v.room_id,expiresAt:v.expires_at,id:ids[v.role],joinedAt:times[v.role],label:v.room_id.slice(0,6).toUpperCase()});
-      invite=rememberInvite(v);
+      const v=result.data;if(v?.error)throw err(classify({message:v.error}));
+      checkMembership(v,watch,create,m,code);
+      current=Object.freeze({mode:m,role:v.role,roomId:v.room_id,expiresAt:v.expires_at,id:ids[v.role],joinedAt:times[v.role],label:m==='classroom'?v.classroom_code:v.room_id.slice(0,6).toUpperCase()});
+      invite=rememberInvite(v,m);
       statuses=new Map();
       const pending=ROLES.map(r=>{
         const ch=sb.channel(PREFIX+v.room_id+':'+r,{config:{private:true,broadcast:{self:false}}});
@@ -143,18 +175,22 @@ const RoomAccess = (() => {
     }
   }
   function close(){
-    generation++;active=false;current=null;invite=null;statuses.clear();
+    RoomProtection.cancel();generation++;active=false;current=null;invite=null;statuses.clear();
     const old=channels;channels=[];
     for(const {ch} of old)try{Promise.resolve(client?.removeChannel(ch)).catch(()=>{})}catch(_){}
     hideInvite();
-    for(const id of ['#mb752PlayerCode','#mb752TeacherCode']){const el=$(id);if(el)el.value=''}
+    for(const id of ['#mb752PlayerCode','#mb752TeacherCode','#mb753ClassroomCode']){const el=$(id);if(el)el.value=''}
   }
   // Track only status, never codes, JWTs, user identifiers or raw payloads.
-  const audit=()=>({version:VERSION,roomAuthenticated:connected(),privateChannels:connected()?3:0,role:active?current.role:null,transport:active?'supabase-private':enabled()?'not-connected':'local-test',roleRejected:bad,lastError});
+  const audit=()=>({version:VERSION,roomAuthenticated:connected(),privateChannels:connected()?3:0,role:active?current.role:null,mode:active?current.mode:null,selectedMode,transport:active?'supabase-private':enabled()?'not-connected':'local-test',roleRejected:bad,lastError,sessionReused,sessionCreated,captchaConfigured:RoomProtection.configured()});
   function showInvite(){
     if(!invite||!active||current.role!=='p1')return;
     const d=$('#mb752InviteDialog');
-    $('#mb752PlayerCode').value=invite.player;$('#mb752TeacherCode').value=invite.teacher;
+    const classMode=current.mode==='classroom';
+    $('#mb753ClassInvite').hidden=!classMode;$('#mb753SecureInvite').hidden=classMode;
+    if(classMode)$('#mb753ClassroomCode').value=invite.classroom;
+    else{$('#mb752PlayerCode').value=invite.player;$('#mb752TeacherCode').value=invite.teacher}
+    $('#mb752InviteTitle').textContent=T[S.lang][classMode?'roomClassInviteTitle':'roomInviteTitle'];
     $('#mb752CopyStatus').textContent='';
     if(!d.open)try{d.showModal()}catch(_){d.setAttribute('open','')}
   }
@@ -163,7 +199,8 @@ const RoomAccess = (() => {
   }
   async function copyInvite(role){
     if(!invite||current?.role!=='p1')return;
-    const inp=$(role==='player'?'#mb752PlayerCode':'#mb752TeacherCode');
+    const inp=$(role==='classroom'?'#mb753ClassroomCode':role==='player'?'#mb752PlayerCode':'#mb752TeacherCode');
+    if(!inp?.value)return;
     let ok=false;
     try{await navigator.clipboard.writeText(inp.value);ok=true}catch(_){
       try{inp.focus();inp.select();ok=document.execCommand('copy')}catch(_){}
@@ -173,14 +210,18 @@ const RoomAccess = (() => {
   }
   function refreshUI(){
     const online=enabled(), join=S.screen==='join', spec=S.spectator, busy=S.joinMsg==='joinConnecting';
-    const create=$('#mb752CreateBtn'), btn=$('#mb752InviteBtn');
-    if(create){create.hidden=!online||spec;create.disabled=busy}
+    const create=$('#mb752CreateBtn'), btn=$('#mb752InviteBtn'), picker=$('#mb753ModePicker');
+    const classroom=selectedMode==='classroom';const L=T[S.lang];
+    if(picker){picker.hidden=!online;for(const el of picker.querySelectorAll('[data-room-mode]')){el.setAttribute('aria-pressed',String(el.dataset.roomMode===selectedMode));el.disabled=busy}}
+    if(create){create.hidden=!online||spec;create.disabled=busy;if(online)create.textContent=L[classroom?'roomClassCreate':'roomCreate']}
     if(btn){const show=!!(S.screen==='select'&&active&&current.role==='p1'&&invite);btn.hidden=!show;$('#scr-select').classList.toggle('mb752-host',show)}
     if(join&&online){
-      $('[for="roomIn"]').textContent=spec?T[S.lang].roomTeacherLabel:T[S.lang].roomPlayerLabel;
-      $('#roomIn').placeholder=T[S.lang].roomCodePh;
-      $('#joinHint').textContent=spec?T[S.lang].roomWatchHint:T[S.lang].roomSecureHint;
-    }
+      const input=$('#roomIn');input.inputMode=classroom?'numeric':'text';input.maxLength=classroom?4:32;
+      $('[for="roomIn"]').textContent=classroom?L.roomClassLabel:spec?L.roomTeacherLabel:L.roomPlayerLabel;
+      input.placeholder=classroom?L.roomClassPh:L.roomCodePh;
+      $('#joinHint').textContent=classroom?(spec?L.roomClassWatchHint:L.roomClassHint):(spec?L.roomWatchHint:L.roomSecureHint);
+    }else if(join){$('#roomIn').inputMode='text';$('#roomIn').maxLength=24}
+    if(active&&$('#mb752InviteDialog')?.open)$('#mb752InviteTitle').textContent=L[current.mode==='classroom'?'roomClassInviteTitle':'roomInviteTitle'];
   }
-  return Object.freeze({VERSION,enabled,room,side,sideForId,playerId,connected,open,close,audit,validCode,normalizeCode,showInvite,hideInvite,copyInvite,refreshUI,baseId});
+  return Object.freeze({VERSION,enabled,mode,prepareJoin,selectMode,room,side,sideForId,playerId,connected,open,close,audit,validCode,normalizeCode,showInvite,hideInvite,copyInvite,refreshUI,baseId});
 })();

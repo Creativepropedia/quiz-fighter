@@ -4,9 +4,9 @@ function loadScript(src) {
   if (window.supabase) return Promise.resolve();
   return new Promise((ok, fail) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => fail(new Error('script')); document.head.appendChild(s); });
 }
-async function wireOpen(room, onMsg, {create=false,watch=false}={}) {
+async function wireOpen(room, onMsg, {create=false,watch=false,mode=RoomAccess.mode()}={}) {
   if (RoomAccess.enabled()) {
-    wire=await RoomAccess.open({code:room,watch,create,onMsg});
+    wire=await RoomAccess.open({code:room,watch,create,onMsg,mode});
     return wire.info;
   }
   // Explicit no-Supabase developer mode only. Never fallback on auth or RLS failure.
@@ -52,16 +52,16 @@ function updateRoles() {
 
 async function joinRoom(create=false) {
   if(S.online||S.joinMsg==='joinConnecting')return;
-  const spec=S.spectator,secure=RoomAccess.enabled();
+  const spec=S.spectator,secure=RoomAccess.enabled(),mode=RoomAccess.mode();
   if(create&&(!secure||spec))return;
-  const room=secure?RoomAccess.normalizeCode($('#roomIn').value):$('#roomIn').value.trim().slice(0,24);
+  const room=secure?RoomAccess.normalizeCode($('#roomIn').value,mode):$('#roomIn').value.trim().slice(0,24);
   const name=$('#nameIn').value.trim().slice(0,12)||(spec?T[S.lang].teacher:'');
   if(!SecurityGuard.playerName(name)){S.joinMsg='joinNameNeed';return render()}
-  if(!create&&(secure?!RoomAccess.validCode(room):!room)){S.joinMsg=secure?'roomInvalid':spec?'specNeed':'joinNeed';return render()}
+  if(!create&&(secure?!RoomAccess.validCode(room,mode):!room)){S.joinMsg=secure?'roomInvalid':spec?'specNeed':'joinNeed';return render()}
   if(!spec)try{localStorage.setItem('mb-name',name)}catch(e){}
   const attempt=++roomJoinSerial;S.joinMsg='joinConnecting';render();
   let info;
-  try{info=await wireOpen(room,onNet,{create,watch:spec})}
+  try{info=await wireOpen(room,onNet,{create,watch:spec,mode})}
   catch(e){if(attempt!==roomJoinSerial)return;wire=null;S.joinMsg=e?.roomError||'joinFail';render();return}
   if(attempt!==roomJoinSerial)return;
   if(S.screen!=='join'||S.joinMsg!=='joinConnecting'){if(wire){wire.close();wire=null}return}

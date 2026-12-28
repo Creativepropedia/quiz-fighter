@@ -3,7 +3,7 @@
    Local progress remains client-owned. RoomAccess enforces membership via Supabase RLS. */
 const SecurityGuard = (() => {
   'use strict';
-  const VERSION='7.5.2', MAX_PEERS=128, MAX_ATTEMPT=1000000, MAX_PROGRESS=100000000;
+  const VERSION='7.5.4', MAX_PEERS=128, MAX_ATTEMPT=1000000, MAX_PROGRESS=100000000;
   const side=x=>x==='L'||x==='R', int=(x,min=0,max=MAX_PROGRESS)=>Number.isSafeInteger(x)&&x>=min&&x<=max;
   const record=x=>!!x&&typeof x==='object'&&!Array.isArray(x)&&[Object.prototype,null].includes(Object.getPrototypeOf(x));
   const string=(x,max,min=0)=>typeof x==='string'&&x.length>=min&&x.length<=max;
