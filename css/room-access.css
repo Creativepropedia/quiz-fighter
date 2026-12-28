@@ -27,3 +27,24 @@
  :root #game #scr-select.mb752-host #selRoom{min-width:0;flex:1 1 0}
  :root #game #scr-select.mb752-host #mb752InviteBtn{font-size:11px;padding:0 4px;min-width:40px}
 }
+/* V7.5.3 — classroom is the default. Scope layout strictly to the join/invite UI. */
+#mb753ModePicker[hidden],#mb753ClassInvite[hidden],#mb753SecureInvite[hidden]{display:none!important}
+#mb753ModePicker{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0 0 2px}
+#mb753ModePicker button{font-weight:900;min-height:43px;margin:0;padding:6px 5px;border:2px solid #3e516b;border-radius:8px;line-height:1.15;color:#b9c9db;font-size:clamp(13px,3.6vw,17px)}
+#mb753ModePicker button[aria-pressed="true"]{background:#163b40;color:#89f2df;border-color:#71ead0;box-shadow:inset 0 -3px #0e242e}
+#mb753ClassInvite,#mb753SecureInvite{display:grid;gap:9px;min-width:0}
+#mb753ClassInvite{text-align:center}
+#mb752InviteDialog #mb753ClassroomCode{height:clamp(65px,21vw,100px);font:bold clamp(40px,12vw,70px)/1 ui-monospace,monospace;letter-spacing:.12em;padding-left:.12em;color:#ffc845;background:#080e1c;border:2px solid #597182}
+#mb753ClassInvite p{color:#dde8ef}
+@media(max-height:480px) and (orientation:landscape){
+ #mb753ModePicker button{min-height:34px;font-size:13px}
+ #mb753ClassInvite,#mb753SecureInvite{gap:5px}
+ #mb752InviteDialog #mb753ClassroomCode{height:66px;font-size:46px}
+}
+/* Optional Turnstile verification dialog: isolated from all game screens. */
+#mb754Captcha{box-sizing:border-box;width:min(330px,calc(100% - 24px));max-height:calc(100dvh - 20px);overflow:auto;border:2px solid #70dfcb;color:#f2f6ff;background:#141b2f;border-radius:0;padding:12px;text-align:center;z-index:99999}
+#mb754Captcha::backdrop{background:#080d19d9}
+#mb754Captcha h2{font-size:19px;line-height:1.25;margin:0 0 8px;color:#7cf0d2}
+#mb754Captcha p{font-size:14px;line-height:1.4;margin:0 0 10px}
+#mb754CaptchaWidget{display:flex;justify-content:center;min-height:40px}
+#mb754Captcha button{margin:8px 0 0;width:100%;padding:8px;border:1px solid #70dfcb;background:#172a3e;color:#fff;min-height:40px;font-size:15px}
