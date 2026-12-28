@@ -98,10 +98,10 @@ const RoomAccess = (() => {
       if(m.t!=='leave')bad++;
       return null;
     }
-    if(!['hello','leave','go','res','pause','resume','over','roundStart','roundReady','sync'].includes(m.t)){bad++;return null}
+    if(!['hello','leave','go','res','pause','resume','over','roundStart','roundReady','sync','learningReport'].includes(m.t)){bad++;return null}
     if(role==='p2'&&['go','over','roundStart'].includes(m.t)||role==='p1'&&m.t==='roundReady'){bad++;return null}
     const expected=sideForId(ids[role]);
-    if(['res','sync'].includes(m.t)&&m.s!==expected){bad++;return null}
+    if(['res','sync','learningReport'].includes(m.t)&&m.s!==expected){bad++;return null}
     const v={...m,id:ids[role]};
     if(m.t==='hello'){v.spec=false;v.ts=times[role]}
     return v;

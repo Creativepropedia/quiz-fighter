@@ -59,7 +59,7 @@
   const arena=match?.arena||window.MoneyBattleArena?.pickFor?.(S.order,[left,right])||g.Arena?.audit?.().scene||'money-street';
   return {id:k,palette:k,title:titles[k],zh:zh[k],en:en[k],arena,left,right,winner:w,hp:sides.map(t=>S.hp[t]),
     score:sides.map(t=>match?.wins[t]||0),correct:reports.map(r=>r.correct),answers:reports.map(r=>r.answered),combo:reports.map(r=>r.combo),
-    streak:g.Progress.get().streak,streakBefore:sides.map(t=>match?.streakBefore?.[t]??null),streakAfter:sides.map(t=>match?.streakAfter?.[t]??null),local:S.online&&!S.spectator?(S.me==='L'?0:1):null,spectator:!!S.spectator};
+    streak:g.Progress.get().streak,streakBefore:sides.map(t=>match?.streakBefore?.[t]??null),streakAfter:sides.map(t=>match?.streakAfter?.[t]??null),local:S.online&&!S.spectator?(S.me==='L'?0:1):null,spectator:!!S.spectator,review:!!window.MoneyBattleLearning?.available?.()};
  }
  function image(path){
   return new Promise((resolve,reject)=>{const im=new Image();im.decoding='async';
@@ -111,12 +111,13 @@
   const fight=document.querySelector('#scr-fight');if(!fight)return false;
   if(ui)return true;
   let root=document.createElement('section');root.id='mb73Results';root.hidden=true;root.setAttribute('aria-label','Match results');
-  root.innerHTML='<div id="mb73Surface"><div id="mb73Board"><canvas id="mb73Canvas" aria-hidden="true"></canvas><div id="mb73Top"><button type="button" id="mb73Lang" data-act="lang" aria-label="Change language">EN</button><button type="button" id="mb73Audio" aria-label="Audio settings">♫</button></div><button type="button" class="mb73-hit" id="mb73Rematch" data-act="rematch" hidden>REMATCH</button><button type="button" class="mb73-hit" id="mb73Menu" data-act="menu" hidden>MAIN MENU</button><div id="mb73Unlock" role="status" hidden><span></span><button type="button" aria-label="Dismiss">×</button></div><div id="mb73Summary" class="mb73-sr" role="status" aria-live="polite"></div></div></div>';
+  root.innerHTML='<div id="mb73Surface"><div id="mb73Board"><canvas id="mb73Canvas" aria-hidden="true"></canvas><div id="mb73Top"><button type="button" id="mb73Lang" data-act="lang" aria-label="Change language">EN</button><button type="button" id="mb73Audio" aria-label="Audio settings">♫</button></div><button type="button" class="mb73-hit" id="mb8ResultReview" hidden>REVIEW</button><button type="button" class="mb73-hit" id="mb73Rematch" data-act="rematch" hidden>REMATCH</button><button type="button" class="mb73-hit" id="mb73Menu" data-act="menu" hidden>MAIN MENU</button><div id="mb73Unlock" role="status" hidden><span></span><button type="button" aria-label="Dismiss">×</button></div><div id="mb73Summary" class="mb73-sr" role="status" aria-live="polite"></div></div></div>';
   fight.appendChild(root);
   const find=s=>root.querySelector(s),canvas=find('#mb73Canvas'),ctx=canvas.getContext('2d',{alpha:false});
   if(!ctx){root.remove();return false;}
-  ui={fight,root,surface:find('#mb73Surface'),board:find('#mb73Board'),canvas,ctx,rematch:find('#mb73Rematch'),menu:find('#mb73Menu'),lang:find('#mb73Lang'),audio:find('#mb73Audio'),top:find('#mb73Top'),unlock:find('#mb73Unlock'),summary:find('#mb73Summary'),dismissed:false,W:0,H:0,scale:1};
+  ui={fight,root,surface:find('#mb73Surface'),board:find('#mb73Board'),canvas,ctx,review:find('#mb8ResultReview'),rematch:find('#mb73Rematch'),menu:find('#mb73Menu'),lang:find('#mb73Lang'),audio:find('#mb73Audio'),top:find('#mb73Top'),unlock:find('#mb73Unlock'),summary:find('#mb73Summary'),dismissed:false,W:0,H:0,scale:1};
   mountStats();
+  ui.review.addEventListener('click',()=>window.MoneyBattleLearning?.open());
   ui.audio.addEventListener('click',()=>{const b=document.querySelector('#mbAudioFight');if(b)b.click();});
   ui.unlock.querySelector('button').addEventListener('click',()=>{ui.dismissed=true;ui.unlock.hidden=true});
   if(typeof ResizeObserver==='function'){observer=new ResizeObserver(()=>{if(active)paint(true)});observer.observe(ui.surface);}
@@ -194,7 +195,7 @@
  function place(el,b,k){el.style.left=b.x*k+'px';el.style.top=b.y*k+'px';el.style.width=b.w*k+'px';el.style.height=b.h*k+'px';}
  function resetView(){
   cancelAnimationFrame(raf);raf=0;active=null;started=0;shownKey='';lastDraw=0;
-  if(ui){ui.root.hidden=true;ui.fight.removeAttribute('data-mb73-result');ui.rematch.hidden=true;ui.menu.hidden=true;ui.unlock.hidden=true;ui.dismissed=false;if(ui.stats){ui.stats.el.hidden=true;ui.stats.lastSize='';}}
+  if(ui){ui.root.hidden=true;ui.fight.removeAttribute('data-mb73-result');ui.review.hidden=true;ui.rematch.hidden=true;ui.menu.hidden=true;ui.unlock.hidden=true;ui.dismissed=false;if(ui.stats){ui.stats.el.hidden=true;ui.stats.lastSize='';}}
  }
  function discardRound(){
   resetView();round=null;load=null;assets=null;poseLoad=null;poseReadyKey='';failed=null;epoch++;lastAudit=null;renderFault=null;
@@ -214,9 +215,13 @@
    paintStats(d,t,S.lang,lastAudit);
    ui.fight.dataset.mb73Result='1';ui.lang.textContent=S.lang==='zh'?'EN':'中';
    ui.audio.setAttribute('aria-label',S.lang==='zh'?'音频设置':'Audio settings');
-   const footer=lastAudit.layout.footer,firstW=Math.floor((footer.w-5)*.59),buttons=t>=3.05;
-   place(ui.rematch,{x:footer.x,y:footer.y,w:firstW,h:footer.h},scale);
-   place(ui.menu,d.spectator?footer:{x:footer.x+firstW+5,y:footer.y,w:footer.w-firstW-5,h:footer.h},scale);
+   const slots=engine.footerSlots?engine.footerSlots(lastAudit.layout.footer,d):null,buttons=t>=3.05;
+   // Defensive fallback if a browser still has the previous renderer cached.
+   const footer=lastAudit.layout.footer,firstW=Math.floor((footer.w-5)*.59);
+   if(slots?.review)place(ui.review,slots.review,scale);
+   place(ui.rematch,slots?.rematch||{x:footer.x,y:footer.y,w:firstW,h:footer.h},scale);
+   place(ui.menu,slots?.menu||(d.spectator?footer:{x:footer.x+firstW+5,y:footer.y,w:footer.w-firstW-5,h:footer.h}),scale);
+   ui.review.hidden=!buttons||!slots?.review;ui.review.textContent=S.lang==='zh'?(d.spectator?'课堂复盘':'逐题复盘'):(d.spectator?'Class review':'Answer review');
    ui.rematch.hidden=!buttons||d.spectator;ui.menu.hidden=!buttons;
    ui.rematch.textContent=S.lang==='zh'?'再战一局':'Rematch';ui.menu.textContent=S.lang==='zh'?'返回首页':'Main menu';
    if(buttons&&!ui.dismissed&&S.unlockedNow?.length){

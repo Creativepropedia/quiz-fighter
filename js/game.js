@@ -41,7 +41,7 @@ function beginCountdown(m) {
 
 // ---------- 战斗规则 ----------
 function startFight({ skipIntro = false } = {}) {
-  Match.ensure();SecurityGuard.resetRound();clearTimeout(S.roundTimer);S.roundTimer=null;
+  Match.ensure();try{window.MoneyBattleLearning?.begin()}catch(_){}SecurityGuard.resetRound();clearTimeout(S.roundTimer);S.roundTimer=null;
   S.roundIntermission=false;S.roundAwait=false;S.roundBanner=null;S.roundBannerAt=null;S.roundReadyAt=0;S.roundGuestReady=false;
   S.stats = { L:{ bad:0 }, R:{ bad:0 } };
   stopClock(); clearTimeout(S.finishTimer); clearEffects();
@@ -146,6 +146,7 @@ function resolve(t, result) {
   if (!SecurityGuard.side(t)||!SecurityGuard.result(result)||S.spectator||!mine(t)||S.phase !== 'playing' || S.intro) return;
   const team = S.teams[t]; if (team.status !== 'active' || !getQuestion(t)) return;
   Object.assign(team, { status:'feedback', result, remaining:0, advanceAt:Date.now() + CONFIG.FEEDBACK_MS, answered:team.index + 1 }); team.token++;
+  try{window.MoneyBattleLearning?.capture(t,team.index,result,result==='timeout'?null:team.selected,getQuestion(t))}catch(_){}
   // V6: optional confirmed-answer streak metadata; combat, score and transport remain unchanged.
   let hudStreak;
   try { hudStreak = window.MoneyBattleHUD?.accept(t, result); } catch (_) {}
@@ -185,6 +186,7 @@ function applyRemoteAnswer(m){
   if(S.spectator)team.index=m.qi;
   Object.assign(team,{answered:m.qi+1,result:m.result,advanceAt:Date.now()+CONFIG.FEEDBACK_MS});team.token++;
   if(S.spectator)Object.assign(team,{status:'feedback',selected:m.i??null,remaining:0});
+  try{if(S.spectator)window.MoneyBattleLearning?.captureRemote(t,m.qi,m.result,m.i,S.order[m.qi])}catch(_){}
   try{window.MoneyBattleHUD?.accept(t,m.result,m.hudStreak)}catch(_){}
   applyResult(t,m.result);checkDone();
 }
@@ -205,6 +207,7 @@ function finishGame(reason, w) {
   // P1 is the sole online authority. P2 and teachers never commit their own provisional outcome.
   if(S.online&&(S.me!=='L'||S.spectator)){S.roundAwait=true;render();return}
   Match.resolve(winner,reason);
+  try{window.MoneyBattleLearning?.commit()}catch(_){}
   if(S.online)netSend({t:'over',...Match.tag(),w:winner,reason,match:Match.snapshot()});
   scheduleResult(reason);render();
 }
@@ -229,6 +232,7 @@ function scheduleResult(reason) {
       if(S.match?.done){
         if(!S.resultRecorded){recordProgress();S.resultRecorded=true;}
         S.resultReady=true;playMatchEndAudio();render();
+        try{window.MoneyBattleLearning?.sendTeacherReport()}catch(_){}
       }else enterRoundBreak();
     }, S.winner ? Math.max(ko ? 1200 : 900, ms + 150) : Math.max(1900, ms + 300));
   }, wait);
@@ -302,6 +306,7 @@ function onOver(m){
   if(!Match.validOver(m.match))return SecurityGuard.drop('resultTransition');
   if(S.intro){SecurityGuard.queueIntro(m);return}
   if(!Match.adopt(m.match))return;
+  try{window.MoneyBattleLearning?.commit()}catch(_){}
   S.phase='over';S.paused=null;S.roundAwait=false;stopClock();S.winner=m.w;S.hp={...m.match.last.hp};
   renderHP();scheduleResult(m.reason);render();
 }
@@ -329,6 +334,7 @@ function resumeGame() {
 // ---------- 离开 / 重来 ----------
 function resetBoard() {
   stopClock(); clearTimeout(S.finishTimer); clearTimeout(S.cdTimer); clearEffects();
+  try{window.MoneyBattleLearning?.reset()}catch(_){}
   Sfx.cancelOutcome?.(); S.outcomeAudioWinner=undefined;SecurityGuard.resetMatch();Match.reset();S.pendingRoundStart=null;S.matchAudioId=null;
   Object.assign(S, { phase:'idle', starting:false, paused:null, winner:null, resultReady:false, intro:false, introPending:[], openingCountdownAt:null, countdown:-1 });
 }

@@ -224,6 +224,11 @@ function button(c,b,textLabel,primary,p,t){
  const m=measure(textLabel,z);
  text(c,textLabel,r.x+r.w/2,r.y+Math.round((r.h-m.h)/2),z,primary?p.light:'#e4ebf5','center',{shadow:'#111423'});
 }
+function footerSlots(f,d){
+ const gap=5;if(d.review){const n=d.spectator?2:3,w=Math.floor((f.w-gap*(n-1))/n),slots={};let x=f.x;
+  for(const k of (d.spectator?['review','menu']:['review','rematch','menu'])){slots[k]={x,y:f.y,w:k==='menu'?f.x+f.w-x:w,h:f.h};x+=w+gap}return slots;}
+ const firstW=Math.floor((f.w-gap)*.59);return d.spectator?{menu:f}:{rematch:{x:f.x,y:f.y,w:firstW,h:f.h},menu:{x:f.x+firstW+gap,y:f.y,w:f.w-firstW-gap,h:f.h}};
+}
 function render(c,W,H,caseId,t,lang,assets,options={}){
  const d=caseId,p=P[d.palette]||P.win;t=clamp(t,0,DURATION-1/240);
  c.imageSmoothingEnabled=false;gridBackdrop(c,W,H,p);const L=layout(W,H),q=ease((t-1.77)/.48),b=mixRect(L.initial,L.stage,q);
@@ -241,10 +246,12 @@ function render(c,W,H,caseId,t,lang,assets,options={}){
   else statsPanel(c,statsBox,assets,d,p,t,lang);c.restore();
  }
  if(t>2.78){
-  const f=L.footer,gap=5,firstW=Math.floor((f.w-gap)*.59);
+  const slots=footerSlots(L.footer,d);
   c.save();c.globalAlpha=ease((t-2.78)/.3);
-  if(!d.spectator)button(c,{x:f.x,y:f.y,w:firstW,h:f.h},lang==='zh'?'再战一局':'REMATCH',true,p,t);
-  button(c,d.spectator?f:{x:f.x+firstW+gap,y:f.y,w:f.w-firstW-gap,h:f.h},lang==='zh'?'返回首页':'MAIN MENU',d.spectator,p,t);
+  const small=box=>box.w<64;
+  if(slots.review)button(c,slots.review,lang==='zh'?(small(slots.review)?'回顾':d.spectator?'答题报告':'答题回顾'):'REVIEW',true,p,t);
+  if(slots.rematch)button(c,slots.rematch,lang==='zh'?(small(slots.rematch)?'再战':'再战一局'):(small(slots.rematch)?'AGAIN':'REMATCH'),!d.review,p,t);
+  button(c,slots.menu,lang==='zh'?(small(slots.menu)?'首页':'返回首页'):(small(slots.menu)?'MENU':'MAIN MENU'),d.spectator&&!d.review,p,t);
   c.restore();
  }
  return {layout:L,stageBounds,statsBox,statsAlpha,phase:t<1.77?'outcome':t<3.25?'stats-in':'complete',case:d.id};
@@ -255,5 +262,5 @@ function roundBanner(c,W,H,d){
  R(c,1,ty-4,W-2,h+21,'rgba(7,10,24,.90)');R(c,1,ty-4,W-2,2,p.dark);R(c,1,ty+h+15,W-2,2,p.edge);
  outlineTitle(c,d.title,W/2,ty,z,p,.9,false);fitText(c,d.sub||'',W/2,ty+h+8,W-12,1,p.light,'center');
 }
-root.MBResults={DURATION,P,configure,render,layout,measure,roundBanner};
+root.MBResults={DURATION,P,configure,render,layout,measure,roundBanner,footerSlots};
 })(typeof module==='object'?module.exports:window);

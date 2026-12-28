@@ -42,7 +42,8 @@ const SecurityGuard = (() => {
     go:'t id qv order c n mv match',res:'t id mid ra mv s qi result i hudStreak',
     pause:'t id mid ra mv',resume:'t id mid ra mv',over:'t id mid ra mv w reason match',
     roundStart:'t id mid ra mv qv order match',roundReady:'t id mid ra mv',
-    sync:'t id mid ra mv match s go hp over paused team'
+    sync:'t id mid ra mv match s go hp over paused team',
+    learningReport:'t id mid ra mv s attempt round winner answered correct rows'
   };
   function envelope(m){return record(m)&&ident(m.id)&&Object.hasOwn(keys,m.t)&&Object.keys(m).every(k=>keys[m.t].split(' ').includes(k))}
   function hello(m){

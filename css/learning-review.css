@@ -1,0 +1,214 @@
+/* V8.0 — only the post-match dialog and fallback result button. */
+#mb8Review{
+ --mb8-bg:#0c1526;--mb8-panel:#132138;--mb8-edge:#415a77;--mb8-gold:#edc76c;
+ --mb8-green:#79e8a7;--mb8-red:#ff94ac;--mb8-amber:#ffda91;--mb8-blue:#72d9fb;
+ position:fixed;inset:0;margin:0;box-sizing:border-box;width:100vw;height:100vh;
+ max-width:none;max-height:none;border:0;padding:0;color:#e9f0ff;background:repeating-linear-gradient(0deg,#0c1526 0 5px,#101a2e 5px 6px);
+ overflow:auto;overflow-x:hidden;overscroll-behavior:contain;touch-action:pan-y;
+ font:400 16px/1.45 "Fusion Pixel 12px Monospaced SC","MB Arcade Latin","Noto Sans SC",monospace;
+ font-synthesis:none;letter-spacing:0;user-select:text;-webkit-user-select:text;
+}
+@supports(height:100dvh){#mb8Review{height:100dvh;width:100dvw}}
+#mb8Review:not([open]){display:none!important}
+#mb8Review::backdrop{background:#080d18}
+#mb8Review *{box-sizing:border-box;min-width:0}
+#mb8Review h2,#mb8Review h3,#mb8Review h4,#mb8Review p{margin:0;font-weight:400}
+#mb8Review .mb8-shell{min-height:100%;width:min(100%,1500px);margin:0 auto;padding:max(8px,env(safe-area-inset-top,0px)) max(12px,env(safe-area-inset-right,0px)) max(14px,env(safe-area-inset-bottom,0px)) max(12px,env(safe-area-inset-left,0px));display:flex;flex-direction:column;gap:10px}
+#mb8Review .mb8-header{display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:3px solid #3d526e;padding:0 0 8px}
+#mb8Review .mb8-brand{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+#mb8Review .mb8-brand-name{font:400 clamp(18px,2.4vw,30px)/1.15 "MB Arcade Latin","Fusion Pixel 12px Monospaced SC",monospace;color:#ffdc89;text-shadow:2px 2px #724728;white-space:nowrap}
+#mb8Review .mb8-brand h2{font-size:15px;color:#a5bad5;line-height:1.25}
+#mb8Review .mb8-header-actions{display:flex;gap:6px;flex-shrink:0}
+#mb8Review .mb8-btn,#mb8Review .mb8-round-select{font:inherit;font-size:15px;line-height:1.2;color:#dbe9ff;background:#1a2b43;border:2px solid #415c7b;border-radius:0;min-height:44px;padding:7px 11px;box-shadow:inset 0 -4px #0f1b2f;overflow-wrap:anywhere;cursor:pointer;text-align:center;touch-action:manipulation;white-space:normal}
+#mb8Review .mb8-btn:focus-visible,#mb8Review .mb8-round-select:focus-visible{outline:2px solid #ffecad;outline-offset:2px}
+#mb8Review .mb8-btn:hover:not(:disabled){border-color:#f4d480}
+#mb8Review .mb8-btn:disabled{opacity:.45;cursor:default}
+#mb8Review .mb8-btn[aria-pressed=true]{background:#3d3424;color:#ffe5ac;border-color:#d9b463;box-shadow:inset 0 -4px #8d6334}
+#mb8Review .mb8-small{font-size:13px;padding:5px 9px}
+#mb8Review .mb8-primary{background:#d8ae55;border-color:#ffe4a1;color:#192338;box-shadow:inset 0 -4px #8e642b}
+#mb8Review .mb8-panel{background:var(--mb8-panel);border:2px solid var(--mb8-edge);padding:12px;position:relative;min-width:0;box-shadow:inset 0 0 0 3px #0c1727,0 3px #070e19}
+#mb8Review .mb8-panel::before,#mb8Review .mb8-panel::after{content:"";position:absolute;width:12px;height:12px;pointer-events:none}
+#mb8Review .mb8-panel::before{top:-2px;left:-2px;border-left:4px solid #7499bd;border-top:4px solid #7499bd}
+#mb8Review .mb8-panel::after{bottom:-2px;right:-2px;border-bottom:4px solid #7499bd;border-right:4px solid #7499bd}
+#mb8Review .mb8-panel-title{font-size:17px;line-height:1.25;letter-spacing:.02em;color:#c0d3eb}
+#mb8Review .mb8-note,#mb8Review .mb8-dim{color:#a9bfd8;font-size:14px;line-height:1.5}
+#mb8Review .side-L{--mb8-side:#70dafa;--mb8-side-soft:#18394b}
+#mb8Review .side-R{--mb8-side:#ff8dad;--mb8-side-soft:#40263d}
+#mb8Review .mb8-chooser{width:min(100%,800px);margin:clamp(8px,7vh,70px) auto 0;display:grid;gap:14px}
+#mb8Review .mb8-choice-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+#mb8Review .mb8-side-choice{display:grid;gap:12px;min-height:112px;justify-items:stretch;border-color:var(--mb8-side);background:var(--mb8-side-soft);padding:12px}
+#mb8Review .mb8-start{font-size:18px;color:var(--mb8-side)}
+#mb8Review .mb8-player{display:flex;align-items:center;gap:9px;padding:5px 8px;background:var(--mb8-side-soft,#1b2d46);border:2px solid var(--mb8-side,#526982);min-width:0}
+#mb8Review .mb8-portrait{width:44px;height:44px;flex:0 0 44px;object-fit:contain;image-rendering:pixelated;border:1px solid var(--mb8-side);background:#101a2a}
+#mb8Review .mb8-player-name{display:flex;flex-direction:column;gap:3px;min-width:0;text-align:left;overflow-wrap:anywhere;line-height:1.25}
+#mb8Review .mb8-player-name strong{font:400 20px/1 "MB Arcade Latin","Fusion Pixel 12px Monospaced SC",monospace;color:var(--mb8-side)}
+#mb8Review .mb8-player-name span{font-size:16px}
+#mb8Review .mb8-statbar{display:flex;align-items:stretch;justify-content:space-between;gap:10px;padding:7px;border:2px solid var(--mb8-edge);background:#122034}
+#mb8Review .mb8-numbers{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;flex:1;max-width:540px}
+#mb8Review .mb8-number{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;min-width:0;border-left:2px solid #3a516d;padding:3px 4px;gap:3px}
+#mb8Review .mb8-number b{font:400 28px/1.1 "MB Arcade Latin","Fusion Pixel 12px Monospaced SC",monospace;overflow-wrap:anywhere}
+#mb8Review .mb8-number span{font-size:12px;color:#c2d2e9;line-height:1.15;overflow-wrap:anywhere}
+#mb8Review .correct{color:var(--mb8-green)}
+#mb8Review .wrong{color:var(--mb8-red)}
+#mb8Review .timeout,#mb8Review .accuracy{color:var(--mb8-amber)}
+#mb8Review .mb8-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+#mb8Review .mb8-review-grid{display:grid;grid-template-columns:minmax(230px,.72fr) minmax(0,1.7fr);gap:10px;align-items:start}
+#mb8Review .mb8-nav{display:grid;gap:9px;min-width:0}
+#mb8Review .mb8-nav-head{display:flex;align-items:center;justify-content:space-between;gap:7px;flex-wrap:wrap}
+#mb8Review .mb8-round-select{width:100%;text-align:left}
+#mb8Review .mb8-filters{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+#mb8Review .mb8-filters .mb8-btn{font-size:12px;min-height:40px;padding:4px 2px;box-shadow:inset 0 -3px #10192a}
+#mb8Review .mb8-map{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+#mb8Review .mb8-mapcell{font:400 15px/1.1 "MB Arcade Latin","Fusion Pixel 12px Monospaced SC",monospace;padding:4px 1px;min-height:44px;white-space:nowrap}
+#mb8Review .mb8-mapcell.correct{background:#163b34;border-color:#428771;color:#94f2b5}
+#mb8Review .mb8-mapcell.wrong{background:#412638;border-color:#bb6d85;color:#ff9baa}
+#mb8Review .mb8-mapcell.timeout{background:#453a29;border-color:#b59858;color:#ffda91}
+#mb8Review .mb8-mapcell[aria-current=true],#mb8Review .mb8-list-row[aria-current=true]{outline:2px solid #ffe4a2;outline-offset:1px;border-color:#ffe4a2}
+#mb8Review .mb8-legend{color:#b1c5df;font-size:12px;line-height:1.3}
+#mb8Review .mb8-topic-clear{text-align:left;width:100%}
+#mb8Review .mb8-list{display:grid;gap:5px;overflow:auto;overflow-x:hidden;max-height:min(32vh,320px);scrollbar-width:thin;overscroll-behavior:contain}
+#mb8Review .mb8-list-row{display:grid;grid-template-columns:31px minmax(0,1fr) 19px;gap:7px;align-items:center;text-align:left;padding:6px;width:100%;min-height:49px;font-size:14px;background:#18283e}
+#mb8Review .mb8-list-text{min-width:0;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#dce8f7}
+#mb8Review .mb8-detail{display:grid;gap:10px;scroll-margin-top:6px}
+#mb8Review .mb8-detail-head{display:flex;align-items:center;gap:7px;flex-wrap:wrap;justify-content:space-between}
+#mb8Review .mb8-topic{color:#b6dcf7;background:#203953;border:1px solid #4b789e;font-size:13px;padding:3px 7px}
+#mb8Review .mb8-status{border:1px solid currentColor;background:#122031;font-size:14px;padding:3px 7px}
+#mb8Review .mb8-question{font-size:clamp(18px,2vw,24px);line-height:1.4;overflow-wrap:anywhere;color:#eff5ff}
+#mb8Review .mb8-options{display:grid;gap:6px}
+#mb8Review .mb8-option{display:grid;grid-template-columns:35px minmax(0,1fr) auto;align-items:center;gap:8px;border:2px solid #415773;background:#1b2b43;padding:7px;min-height:48px}
+#mb8Review .mb8-option.right{background:#153c35;border-color:#51c796;color:#b4ffd5}
+#mb8Review .mb8-option.wrong{background:#482737;border-color:#e07791;color:#ffd3db}
+#mb8Review .mb8-letter{font:400 18px/1.1 "MB Arcade Latin","Fusion Pixel 12px Monospaced SC",monospace;text-align:center;padding:5px;background:#0c192b;color:inherit}
+#mb8Review .mb8-opt-text{font-size:18px;line-height:1.4;overflow-wrap:anywhere}
+#mb8Review .mb8-answer-tag{font-size:12px;line-height:1.25;text-align:right;max-width:118px;overflow-wrap:anywhere}
+#mb8Review .mb8-explain,#mb8Review .mb8-recap{display:grid;gap:5px;border-left:4px solid #efc46a;background:#282a32;padding:10px 12px;color:#f2e5c9;overflow-wrap:anywhere;line-height:1.5}
+#mb8Review .mb8-explain h4,#mb8Review .mb8-recap h4{font-size:16px;color:#ffdb88}
+#mb8Review .mb8-explain p,#mb8Review .mb8-recap p{font-size:18px;white-space:pre-wrap}
+#mb8Review .mb8-recap{background:#162c40;border-left-color:#70c9f6;color:#e1efff}
+#mb8Review .mb8-recap h4{color:#91d8fb}
+#mb8Review .mb8-timeout-note,#mb8Review .mb8-record-warning{border:1px solid #b6985a;background:#382f26;padding:7px 10px;color:#ffdda1;font-size:14px;line-height:1.4}
+#mb8Review .mb8-detail-actions{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:8px}
+#mb8Review .mb8-detail-actions span{text-align:center}
+#mb8Review .mb8-report{display:grid;gap:10px}
+#mb8Review .mb8-report-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#mb8Review .mb8-report-cell{display:grid;gap:7px;padding:10px;border:2px solid #425b78;background:#17283d;align-content:start}
+#mb8Review .mb8-report-title{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+#mb8Review .mb8-report-title h4{font-size:17px}
+#mb8Review .mb8-report-title b{font-weight:400;color:#ffda91}
+#mb8Review .mb8-meter{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:3px;height:11px}
+#mb8Review .mb8-meter i{background:#24364d;border:1px solid #4b6380}
+#mb8Review .mb8-meter i.filled{background:#5edba6;border-color:#89edc1}
+#mb8FallbackReview{font:400 16px/1.15 "Fusion Pixel 12px Monospaced SC","MB Arcade Latin",monospace;background:#d5aa52;color:#142236;border:2px solid #ffe196;box-shadow:inset 0 -4px #9b702d;min-height:44px;padding:4px 12px;min-width:0}
+#mb73Board #mb8ResultReview{touch-action:manipulation}
+@media(max-width:620px) and (orientation:portrait){
+ #mb8Review .mb8-shell{padding:max(6px,env(safe-area-inset-top,0px)) max(7px,env(safe-area-inset-right,0px)) max(12px,env(safe-area-inset-bottom,0px)) max(7px,env(safe-area-inset-left,0px));gap:7px}
+ #mb8Review .mb8-brand{display:grid;gap:2px}
+ #mb8Review .mb8-brand-name{font-size:18px}
+ #mb8Review .mb8-brand h2{font-size:12px}
+ #mb8Review .mb8-header-actions{gap:4px}
+ #mb8Review .mb8-small{font-size:12px;padding:5px 6px;min-height:44px}
+ #mb8Review .mb8-panel{padding:9px}
+ #mb8Review .mb8-choice-grid{grid-template-columns:1fr}
+ #mb8Review .mb8-statbar{display:grid;grid-template-columns:minmax(0,1fr);justify-content:stretch;gap:6px}
+ #mb8Review .mb8-player{padding:3px 6px}
+ #mb8Review .mb8-player-name{flex-direction:row;gap:8px;align-items:center}
+ #mb8Review .mb8-portrait{width:36px;height:36px;flex-basis:36px}
+ #mb8Review .mb8-numbers{max-width:none;gap:3px}
+ #mb8Review .mb8-number b{font-size:22px}
+ #mb8Review .mb8-number span{font-size:11px}
+ #mb8Review .mb8-number:first-child{border-left:0}
+ #mb8Review .mb8-review-grid{grid-template-columns:1fr;gap:8px}
+ #mb8Review .mb8-nav{gap:7px}
+ #mb8Review .mb8-panel-title{font-size:15px}
+ #mb8Review .mb8-nav-head .mb8-dim{font-size:11px}
+ #mb8Review .mb8-map{grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+ #mb8Review .mb8-mapcell{font-size:13px;min-height:43px}
+ #mb8Review .mb8-list{display:none}
+ #mb8Review .mb8-options .mb8-option{grid-template-columns:27px minmax(0,1fr) auto;gap:6px;padding:6px}
+ #mb8Review .mb8-letter{font-size:16px}
+ #mb8Review .mb8-answer-tag{font-size:11px;max-width:95px}
+ #mb8Review .mb8-opt-text,#mb8Review .mb8-explain p,#mb8Review .mb8-recap p{font-size:16px}
+ #mb8Review .mb8-detail-head{gap:5px}
+ #mb8Review .mb8-detail-head .mb8-dim{font-size:12px}
+ #mb8Review .mb8-report-grid{grid-template-columns:1fr}
+}
+@media(orientation:landscape) and (max-height:510px){
+ #mb8Review .mb8-shell{gap:7px;padding:max(5px,env(safe-area-inset-top,0px)) max(8px,env(safe-area-inset-right,0px)) max(10px,env(safe-area-inset-bottom,0px)) max(8px,env(safe-area-inset-left,0px))}
+ #mb8Review .mb8-header{padding-bottom:4px}
+ #mb8Review .mb8-brand-name{font-size:20px}
+ #mb8Review .mb8-brand h2{font-size:12px}
+ #mb8Review .mb8-small{min-height:40px;font-size:12px;padding:4px 6px}
+ #mb8Review .mb8-panel{padding:8px}
+ #mb8Review .mb8-statbar{padding:4px}
+ #mb8Review .mb8-portrait{width:32px;height:32px;flex-basis:32px}
+ #mb8Review .mb8-number b{font-size:20px}
+ #mb8Review .mb8-player-name span{font-size:13px}
+ #mb8Review .mb8-number span{font-size:10px}
+ #mb8Review .mb8-tabs .mb8-btn{min-height:36px;font-size:13px;padding:5px}
+ #mb8Review .mb8-review-grid{grid-template-columns:minmax(170px,.76fr) minmax(0,1.65fr);gap:7px}
+ #mb8Review .mb8-panel-title{font-size:14px}
+ #mb8Review .mb8-nav{gap:6px}
+ #mb8Review .mb8-round-select{min-height:38px;font-size:13px}
+ #mb8Review .mb8-filters{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #mb8Review .mb8-filters .mb8-btn{min-height:35px}
+ #mb8Review .mb8-map{gap:4px}
+ #mb8Review .mb8-mapcell{min-height:36px;font-size:12px}
+ #mb8Review .mb8-list{display:none}
+ #mb8Review .mb8-detail{gap:6px}
+ #mb8Review .mb8-question{font-size:18px}
+ #mb8Review .mb8-option{min-height:40px;padding:4px;grid-template-columns:25px minmax(0,1fr) auto;gap:5px}
+ #mb8Review .mb8-opt-text,#mb8Review .mb8-explain p,#mb8Review .mb8-recap p{font-size:16px}
+ #mb8Review .mb8-answer-tag{font-size:11px;max-width:95px}
+ #mb8Review .mb8-letter{font-size:16px}
+ #mb8Review .mb8-explain,#mb8Review .mb8-recap{padding:7px 8px}
+}
+@media(max-width:360px){#mb8Review .mb8-brand-name{font-size:16px}#mb8Review .mb8-mapcell{font-size:12px}#mb8Review .mb8-filters .mb8-btn{font-size:11px}#mb8Review .mb8-answer-tag{max-width:80px}}
+/* Teacher classroom projection; never used in player-only detail. */
+#mb8Review .mb8-teacher-bar{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#mb8Review .mb8-teacher-stat{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);align-items:stretch;gap:6px;background:#122034;border:2px solid var(--mb8-side);padding:5px}
+#mb8Review .mb8-teacher-stat .mb8-player{border:0;padding:3px}
+#mb8Review .mb8-teacher-totals{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;align-items:center;text-align:center}
+#mb8Review .mb8-teacher-totals>div{display:grid;gap:3px;border-left:1px solid #435875}
+#mb8Review .mb8-teacher-totals b,#mb8Review .mb8-teacher-big{font:400 25px/1.1 "MB Arcade Latin","Fusion Pixel 12px Monospaced SC",monospace}
+#mb8Review .mb8-teacher-totals span{font-size:11px;line-height:1.15;color:#c5d6ea;overflow-wrap:anywhere}
+#mb8Review .mb8-teacher-stat .mb8-note{grid-column:1/-1;font-size:11px}
+#mb8Review .mb8-teacher-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
+#mb8Review .mb8-teacher-filters .mb8-btn{min-height:39px;padding:4px;font-size:12px}
+#mb8Review .mb8-teacher-cell{display:grid;gap:2px;align-items:center;justify-items:center;font-size:15px;padding:4px 1px}
+#mb8Review .mb8-teacher-cell small{font-size:13px;line-height:1}
+#mb8Review .both-correct{border-color:#4ab88c!important;color:#9af0bc!important;background:#153a33!important}
+#mb8Review .both-wrong{border-color:#dc7890!important;color:#ffabbc!important;background:#44283c!important}
+#mb8Review .mixed{border-color:#ceaa5f!important;color:#ffe2a1!important;background:#3b3328!important}
+#mb8Review .missing{border-color:#6a84a5!important;color:#b5c8df!important;background:#23344b!important}
+#mb8Review .mb8-teacher-results{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+#mb8Review .mb8-teacher-answer{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:5px;border:2px solid var(--mb8-side);background:var(--mb8-side-soft);padding:7px}
+#mb8Review .mb8-teacher-answer b{font:400 19px/1 "MB Arcade Latin","Fusion Pixel 12px Monospaced SC",monospace;color:var(--mb8-side)}
+#mb8Review .mb8-teacher-answer span{font-size:12px;text-align:right;overflow-wrap:anywhere}
+#mb8Review .mb8-teacher-answer p{grid-column:1/-1;font-size:16px;overflow-wrap:anywhere;line-height:1.35}
+#mb8Review .mb8-teacher-tags{display:grid;gap:3px;text-align:right;max-width:123px;font-size:12px;line-height:1.15}
+#mb8Review .mb8-teacher-tags .side-L,#mb8Review .mb8-teacher-tags .side-R{color:var(--mb8-side)}
+#mb8Review .mb8-teacher-big{color:#ffdc8d;font-size:36px}
+@media(max-width:620px) and (orientation:portrait){
+ #mb8Review .mb8-teacher-stat{grid-template-columns:1fr;gap:3px}
+ #mb8Review .mb8-teacher-stat .mb8-player-name{display:grid;gap:2px}
+ #mb8Review .mb8-teacher-stat .mb8-player-name span{font-size:13px}
+ #mb8Review .mb8-teacher-stat .mb8-portrait{flex-basis:31px;width:31px;height:31px}
+ #mb8Review .mb8-teacher-totals b{font-size:20px}
+ #mb8Review .mb8-teacher-totals span{font-size:10px}
+ #mb8Review .mb8-teacher-answer p{font-size:14px}
+ #mb8Review .mb8-teacher-answer{padding:5px;gap:3px}
+ #mb8Review .mb8-teacher-tags{font-size:11px;max-width:80px}
+}
+@media(orientation:landscape) and (max-height:510px){
+ #mb8Review .mb8-teacher-stat{gap:4px;padding:3px}
+ #mb8Review .mb8-teacher-totals b{font-size:19px}
+ #mb8Review .mb8-teacher-answer p{font-size:14px}
+ #mb8Review .mb8-teacher-filters .mb8-btn{min-height:34px;font-size:11px}
+ #mb8Review .mb8-teacher-cell{font-size:12px;min-height:34px}
+ #mb8Review .mb8-teacher-cell small{font-size:11px}
+ #mb8Review .mb8-teacher-tags{font-size:11px;max-width:90px}
+}
+/* Three result actions also fit the old result fallback if canvas assets fail. */
+#game #endBar.mb8-has-review{gap:6px;justify-content:center}
+#game #endBar.mb8-has-review>button{flex:1 1 0;min-width:0;max-width:360px;font-size:clamp(12px,3.7vw,18px);padding:4px 6px;white-space:normal;overflow-wrap:anywhere}
+@media(max-width:620px) and (orientation:portrait){#mb8Review .mb8-teacher-filters{grid-template-columns:repeat(3,minmax(0,1fr))}}

@@ -89,6 +89,8 @@ function onNet(m) {
 }
 function receiveNet(m){
   const G=SecurityGuard,pins=G.pinned(),known=S.peers[m.id];
+  // The review packet is for teachers only; players never store rival report data.
+  if(m.t==='learningReport'&&!S.spectator)return;
   if(m.t==='hello'){
     if(!G.hello(m))return G.drop('helloShape');
     if(!G.allowHello(m.id))return G.drop('helloRate');
@@ -137,6 +139,10 @@ function receiveNet(m){
   const fromSide=RoomAccess.room()?RoomAccess.sideForId(m.id):pins?G.fromSide(m.id):S.spectator?(roster()[0]?.id===m.id?'L':roster()[1]?.id===m.id?'R':null):other(S.me);
   if(!fromSide)return G.drop('senderSide');
   const host=fromSide==='L';
+  if(m.t==='learningReport'){
+    if(!S.spectator||m.s!==fromSide||!G.matchTag(m)||!Match.matches(m)||!window.MoneyBattleLearning?.receiveTeacherRound(m))return G.drop('learningReport');
+    return G.accepted();
+  }
   // Validate before updating liveness or any game state.
   if(m.t==='go'){
     if(!host||S.screen!=='select'||S.starting||!G.opening(m)||roster().length!==2)return G.drop('opening');
@@ -172,6 +178,7 @@ function sendSync() {
   try { resultStats=window.MoneyBattleResults?.snapshot(S.me); } catch (_) {}
   netSend({ t:'sync', ...Match.tag(), match:Match.snapshot(), s:S.me, go:{ qv:QuestionEngine.VERSION, order:S.order, c:[S.chars.L, S.chars.R], n:[S.names.L, S.names.R] }, hp:S.hp, over:S.me==='L'&&S.match.last?.attempt===S.match.attempt?{w:S.match.last.winner,reason:S.match.last.reason}:null, paused:S.paused,
     team:{ index:t.index, status:t.status, result:t.result, selected:t.status==='feedback'&&t.result!=='timeout'?t.selected:null, answered:t.answered, ms:Math.max(0, t.deadline - now), adv:Math.max(0, t.advanceAt - now), ...(Number.isInteger(hudStreak) ? { hudStreak } : {}), ...(resultStats ? { resultStats } : {}) } });
+  try{window.MoneyBattleLearning?.sendTeacherReport()}catch(_){}
 }
 // 老师收到玩家的战况：第一份用来开局，之后每个玩家各补自己这一队的进度
 function onSync(m,from){
@@ -198,7 +205,7 @@ function onSync(m,from){
   else for(const k of TEAMS)S.hp[k]=Math.min(S.hp[k],m.hp[k]);
   SecurityGuard.drain(t,applyRemoteAnswer);
   if(m.over&&host&&S.phase==='playing'){
-    if(S.match.last?.attempt===S.match.attempt){S.phase='over';S.winner=m.over.w;S.hp={...S.match.last.hp};stopClock();scheduleResult(m.over.reason)}
+    if(S.match.last?.attempt===S.match.attempt){S.phase='over';S.winner=m.over.w;S.hp={...S.match.last.hp};stopClock();try{window.MoneyBattleLearning?.commit()}catch(_){}scheduleResult(m.over.reason)}
     else onOver({...m,t:'over',w:m.over.w,reason:m.over.reason});
   }else if(m.paused&&!S.paused)pauseGame(m.paused,from.name);
   render();

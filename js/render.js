@@ -150,4 +150,5 @@ function render() {
   try { window.MoneyBattleArcade?.sync(); } catch (_) {}
   // V7.3: optional end-of-match layer; original result UI remains the fallback.
   try { window.MoneyBattleResults?.sync(); } catch (_) {}
+  try { window.MoneyBattleLearning?.sync(); } catch (_) {}
 }
