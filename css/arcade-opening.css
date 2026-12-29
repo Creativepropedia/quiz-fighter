@@ -22,7 +22,9 @@
 .mb71-stage::after{content:"";position:absolute;left:0;right:0;bottom:-9px;height:3px;background:#080b1a}
 .mb71-actor{position:absolute;bottom:0;left:var(--left);width:var(--w);height:var(--h);z-index:3;transform:translateX(-50%);animation:mb71-actorL .3s cubic-bezier(.13,.75,.17,1) both;will-change:transform}
 .mb71-actor.R{animation-name:mb71-actorR}
-.mb71-sprite{width:100%;height:100%;background-repeat:no-repeat;image-rendering:pixelated;background-position:0 0}
+/* V8.4.5: position the unwarped source cell by measured stance center
+   and floor, independently of the shared actor/motion box. */
+.mb71-sprite{position:absolute;left:calc(50% - var(--sprite-anchor,0px));bottom:calc(-1 * var(--sprite-foot,0px));width:var(--sprite-w,100%);height:var(--sprite-h,100%);background-repeat:no-repeat;image-rendering:pixelated;background-position:0 0}
 .mb71-actor.R .mb71-sprite{transform:scaleX(-1)}
 .mb71-actor.strike{animation:mb71-strikeL .66s cubic-bezier(.2,.8,.3,1) both}
 .mb71-actor.R.strike{animation-name:mb71-strikeR}
