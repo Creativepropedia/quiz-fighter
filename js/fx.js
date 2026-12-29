@@ -59,6 +59,7 @@ function announce(content, cls) { fx('announce ' + (cls || ''), null, null, cont
 function clearEffects(keepCombat=false) {
   if(!keepCombat) resetCombatTimeline();
   stage().classList.remove('mb72-hitstop');
+  for(const anim of finisherStripAnims.splice(0))try{anim.cancel()}catch(_){}
   if(finisherTrace.last && !['completed','cancelled'].includes(finisherTrace.last.phase))finisherTrace.last.phase='cancelled';
   clearCombatVfx();
   S.fxTimers.forEach(clearTimeout); S.fxTimers = [];
@@ -69,7 +70,7 @@ function clearEffects(keepCombat=false) {
 }
 const DASH_MS = 170;
 // Cosmetic timeline only: no network messages, HP, answer clocks or result rules.
-const FINISHER = Object.freeze({finalHold:350, retreat:300, poseHold:110});
+const FINISHER = Object.freeze({finalHold:260, retreat:250, poseHold:65, flightScale:1.55, fallScale:1.45, recoveryRate:1.65});
 // Original release frames, normalized contact position, wind-up playback rate, impact hold.
 // The role profiles change presentation only, not damage or KO eligibility.
 const SPECIAL_CONTACT=Object.freeze({
@@ -81,8 +82,9 @@ const SPECIAL_CONTACT=Object.freeze({
  'scam-buster':[7,.90,.38,2.6,165], 'startup-kid':[8,.83,.22,2.8,155]
 });
 const finisherTrace = {starts:0,completions:0,last:null};
+const finisherStripAnims=[];
 window.MoneyBattleFinisher = Object.freeze({
-  audit:()=>({version:'8.4.1',starts:finisherTrace.starts,completions:finisherTrace.completions,
+  audit:()=>({version:'8.4.3',starts:finisherTrace.starts,completions:finisherTrace.completions,
     ...finisherTrace.last,hitStopActive:stage().classList.contains('mb72-hitstop')})
 });
 // V8.4.0: retain V8.3.4 independent lanes; add tightly bounded local impact choreography.
@@ -492,29 +494,80 @@ window.MoneyBattleCombat=Object.freeze({
     ...combatStats,last:copyJob(combatStats.last),queueDepth:combatQueue.length}),
   visibleHP
 });
-// 必杀终结：只在最后一击启动，素材采用同一段 down.png 的原有分段。
+// V8.4.3: an impact-led finish, not frame-by-frame artificial waiting.
+ // All sprite strips and VFX remain unchanged. One compositor-only flight animation
+ // provides continuous motion between the original hand-drawn frames.
+function finishFlight(to,dir,launchMs,downMs,rm,hitStop){
+  if(rm)return {distance:0,lift:0,motion:null};
+  const f=fighter(to),r=f.getBoundingClientRect(),st=stage().getBoundingClientRect();
+  const layer=f.querySelector('.act.on'),art=layer?.getBoundingClientRect()||r;
+  // Include the widest visible strip bounds and leave a small stage margin.
+  const space=dir>0?st.right-Math.max(art.right,r.right):Math.min(art.left,r.left)-st.left;
+  const distance=Math.max(0,Math.min(space-3,r.width*.22,st.width*.045));
+  const lift=Math.max(0,Math.min(st.height*.033,r.height*.065,12));
+  // Percent transforms retain the original sprite proportions and adapt to resize.
+  const x=dir*distance/Math.max(1,r.width)*100,y=lift/Math.max(1,r.height)*100;
+  const total=launchMs+downMs,land=launchMs/total;
+  const tx=(a,b)=>'translate('+x*a+'%,'+(-y*b)+'%)';
+  const motion=f.animate([
+    {transform:tx(0,0),offset:0,easing:'cubic-bezier(.22,.55,.36,1)'},
+    {transform:tx(.48,.72),offset:land*.27,easing:'ease-in-out'},
+    {transform:tx(.79,1),offset:land*.55,easing:'ease-in'},
+    {transform:tx(.94,0),offset:land,easing:'ease-out'},
+    {transform:tx(1,0),offset:1}
+  ],{duration:total,delay:hitStop,fill:'both'});
+  // Persist the grounded endpoint until the existing reset clears it.
+  // The transform affects position only, never dimensions or sprite resolution.
+  motion.onfinish=()=>{if(!f.isConnected||!['launch','ko'].includes(f.dataset.pose))return;
+    f.style.transform=tx(1,0);motion.cancel();};
+  return {distance:dir*distance,lift,motion};
+}
+// Native, pre-scheduled discrete frames; the compositor advances the
+// unchanged pixel cells while the foreground VFX draws. JS never interpolates pixels.
+function finishStrip(strip,n,frames,total){
+  if(!strip||!n||!total)return null;
+  const keys=frames.map(([frame,t])=>({transform:'translateX('+(-frame/n*100)+'%)',offset:Math.max(0,Math.min(1,t/total)),easing:'steps(1,end)'}));
+  const anim=strip.animate(keys,{duration:total,fill:'forwards'});
+  finisherStripAnims.push(anim);return anim;
+}
 function cinematicKO(from, to, job) {
   clearEffects(true);
-  const a=CHARS[S.chars[from]], b=CHARS[S.chars[to]], boss=secretVfxRole(a);
+  const a=CHARS[S.chars[from]], b=CHARS[S.chars[to]], boss=secretVfxRole(a),rm=reducedCombatMotion();
   const specialMs=Sprite.duration(a,'special',true)||2600;
-  const launchMs=Sprite.duration(b,'launch',true)||2240, downMs=Sprite.duration(b,'ko',true)||1400;
+  // Derive the slow-motion cadence from the native sheet timings, not a blanket 4x.
+  // The normal launch/ko duration resolver includes a legacy 2x presentation factor.
+  const launchNative=(Sprite.duration(b,'launch')||1120)/2,downNative=(Sprite.duration(b,'ko')||800)/2;
+  const launchMs=Math.round(limit(launchNative*(rm?1:FINISHER.flightScale),460,980));
+  const downMs=Math.round(limit(downNative*(rm?1:FINISHER.fallScale),330,700));
   const frames=a.sprite?.actions?.[a.sprite?.poses?.special]?.frames||10;
   const [frame,reach,height,rate,stop]=SPECIAL_CONTACT[a.id]||[7,.88,.45,2.6,160];
   job.info={frame:Math.min(frame,frames),frames,reach,height,ms:specialMs};
   const contactTime=strikeTime(job), windupMs=Math.round(contactTime/rate);
-  const hitStop=reducedCombatMotion()?Math.min(65,stop):stop;
-  const finalHold=FINISHER.finalHold+(boss?100:0), retreatMs=FINISHER.retreat;
+  // Brief punchy hit-stop, then genuinely moving slow motion. No long frozen hold.
+  const hitStop=rm?40:Math.round(limit(stop*.58,75,125));
+  const finalHold=FINISHER.finalHold+(boss?65:0), retreatMs=FINISHER.retreat;
   const impactMs=DASH_MS+windupMs, releaseMs=impactMs+hitStop;
-  const remainingMs=specialMs-contactTime, retreatAt=releaseMs+remainingMs+FINISHER.poseHold;
-  const totalMs=Math.ceil(Math.max(retreatAt+retreatMs,releaseMs+launchMs+downMs)+finalHold);
-  const dir=from==='L'?1:-1, fa=fighter(from);
-  const pa=point(from,.5), dx=singleGeometry(job).dest;
+  const remainingNative=specialMs-contactTime,remainingMs=Math.ceil(remainingNative/FINISHER.recoveryRate);
+  const landingMs=releaseMs+launchMs,retreatAt=releaseMs+remainingMs+FINISHER.poseHold;
+  // Keep the original special artwork's full lifetime. Its fade can continue
+  // behind the knockout/victory pose, without artificially delaying the fighters.
+  const specialFxMs=Math.max(1400,remainingNative+(rm?Math.min(65,stop):stop)+500);
+  const koFxMs=Sprite.duration(b,'ko',true)||1400;
+  const totalMs=Math.ceil(Math.max(retreatAt+retreatMs,landingMs+downMs)+finalHold);
+  const dir=from==='L'?1:-1,fa=fighter(from),fb=fighter(to),dx=singleGeometry(job).dest;
   const place=()=>{fa.getAnimations().forEach(x=>x.cancel());setOffset(from,singleGeometry(job).dest);};
   S.koWinner=from;const started=Date.now();S.koUntil=started+totalMs;
   finisherTrace.starts++;
   const trace=finisherTrace.last={phase:'approach',from,to,attacker:a.id,victim:b.id,boss,started,totalMs,
     contactFrame:job.info.frame,frames,contactTime,windupMs,windupRate:rate,hitStopMs:hitStop,
-    specialMs,launchMs,downMs,holdMs:finalHold,impactMs,remainingMs};
+    specialMs,launchMs,downMs,holdMs:finalHold,impactMs,remainingMs,specialFxMs,koFxMs,
+    expectedAnnounceMs:impactMs,landingMs,motion:'compositor-flight',distance:0,lift:0};
+  // Prepare the existing pixel HUD once during approach. Hidden until the hit;
+  // no additional bitmap and no synchronous text rasterization at contact.
+  const koBanner=document.createElement('div');
+  koBanner.className='fx announce ko mb843-ko';koBanner.textContent='K.O.';
+  koBanner.style.visibility='hidden';koBanner.style.animation='none';
+  stage().appendChild(koBanner);
   pose(from,'dash');
   fa.animate([{transform:'translateX(0)'},{transform:'translateX('+dx+'px)'}],{duration:DASH_MS,easing:'ease-in',fill:'forwards'});
   later(DASH_MS,()=>{
@@ -522,39 +575,82 @@ function cinematicKO(from, to, job) {
     pose(from,'special',specialMs);
     const anim=strikeAnimation(job);if(anim)anim.playbackRate=rate;
     emitTravelVfx('charge',from,point(from,.5),0,windupMs,true);
+    later(windupMs,contact);
   });
-  later(impactMs,()=>{
+  function contact(){
     place();const p=hitPoint(job);
-    trace.phase='impact-hold';trace.impactAt=Date.now();trace.contact={x:p.contactX,y:p.contactY,tipX:p.tipX,tipY:p.tipY};
-    // Pin the release frame before changing visible HP or starting the victim animation.
+    trace.phase='impact-hold';trace.contact={x:p.contactX,y:p.contactY,tipX:p.tipX,tipY:p.tipY};
     const anim=strikeAnimation(job);if(anim){anim.pause();anim.playbackRate=1;anim.currentTime=contactTime;}
     pose(to,'launch',launchMs);stage().classList.add('mb72-hitstop');
-    registerContact(job);
-    Sfx.play('special',a); Sfx.play('hit',b,{level:.38});
-    const enhanced=emitCombatVfx('special',from,to,p,Math.max(1400,remainingMs+hitStop+500),true);
+    const victimAnim=fb.querySelector('.act.on .sprs')?.getAnimations()[0];if(victimAnim){victimAnim.pause();victimAnim.currentTime=0;}
+    trace.impactAt=Date.now();registerContact(job);
+    Sfx.play('special',a);Sfx.play('hit',b,{level:.38});
+    // Same callback as visible HP=0; a single announcement with no audio wait.
+    koBanner.style.visibility='';koBanner.style.animation='';later(1700,()=>koBanner.remove());
+    trace.announceAt=Date.now();Sfx.playKOAnnouncer?.(0,totalMs-impactMs);
+
+    // Bake the hit-stop and speed change into native keyframes BEFORE the
+    // expensive effect draw. It cannot extend the freeze by delaying a JS timer.
+    const attackStrip=fa.querySelector('.act.on .sprs'),victimStrip=fb.querySelector('.act.on .sprs');
+    const attackKeys=[[job.info.frame-1,0]],attackTotal=hitStop+remainingMs;
+    for(let k=job.info.frame;k<frames;k++){
+      attackKeys.push([k,Math.min(attackTotal,hitStop+(k+.0-(job.info.frame-.5))*specialMs/frames/FINISHER.recoveryRate)]);
+    }
+    attackKeys.push([frames-1,attackTotal]);
+    const attackMotion=finishStrip(attackStrip,frames,attackKeys,attackTotal);
+    const launchData=b.sprite?.actions?.[b.sprite?.poses?.launch],koData=b.sprite?.actions?.[b.sprite?.poses?.ko];
+    const sameStrip=launchData&&koData&&launchData.file===koData.file&&launchData.frames===koData.frames&&
+      (launchData.from||0)+(launchData.count||launchData.frames)===(koData.from||0);
+    let downMotion=null;
+    if(sameStrip){
+      const n=launchData.frames,first=launchData.from||0,count=launchData.count||n,downCount=koData.count||n;
+      const downTotal=hitStop+launchMs+downMs,keys=[[first,0]];
+      for(let k=1;k<count;k++)keys.push([first+k,hitStop+launchMs*k/count]);
+      for(let k=0;k<downCount;k++)keys.push([(koData.from||0)+k,hitStop+launchMs+downMs*k/downCount]);
+      keys.push([(koData.from||0)+downCount-1,downTotal]);
+      downMotion=finishStrip(victimStrip,n,keys,downTotal);
+    }else{
+      // Future custom split assets retain the old two-pose fallback.
+      if(victimAnim){victimAnim.currentTime=-hitStop;victimAnim.play();}
+    }
+    stage().classList.remove('mb72-hitstop');
+    const flight=finishFlight(to,dir,launchMs,downMs,rm,hitStop);trace.distance=flight.distance;trace.lift=flight.lift;
+    trace.animationStart=Date.now();trace.releaseAt=trace.animationStart+hitStop;
+    trace.phase='impact-hold';
+    S.koUntil=trace.animationStart+totalMs-impactMs;
+    later(hitStop,()=>{trace.phase='slow-flight';trace.releaseCallbackAt=Date.now();});
+    later(hitStop+launchMs,()=>{
+      trace.phase='landing';trace.landingAt=Date.now();
+      // The original seven-frame strip already reached cell 5. Avoid swapping
+      // DOM layers mid-flight, and let it continue all the way to its last cell.
+      if(downMotion)fb.dataset.pose='ko';else pose(to,'ko',downMs);
+      Sfx.play('ko',a);Sfx.playVoice?.('ko',b);
+      if(emitCombatVfx('ko',from,to,point(to,.38),koFxMs,true))shake(boss?16:11);
+    });
+    later(retreatAt-impactMs,()=>{
+      const current=offsetX(from);fa.getAnimations().forEach(x=>x.cancel());setOffset(from,0);
+      fa.animate([{transform:'translateX('+current+'px)'},{transform:'translateX(0)'}],{duration:retreatMs,easing:'ease-out'});
+      if(attackMotion){attackMotion.cancel();const i=finisherStripAnims.indexOf(attackMotion);if(i>=0)finisherStripAnims.splice(i,1);}
+      pose(from,'guard');
+    });
+    const showHold=()=>{
+      if(combatActive!==job)return;
+      fb.dataset.pose='ko';trace.phase='final-hold';trace.holdAt=Date.now();
+      // Hold the true final frame. A late first paint must not truncate a strip.
+      S.koUntil=trace.holdAt+finalHold;
+      later(finalHold,()=>{
+        if(combatActive!==job)return;
+        trace.phase='completed';trace.completedAt=Date.now();finisherTrace.completions++;finishCombatJob(job);
+      });
+    };
+    if(downMotion)downMotion.finished.then(showHold,()=>{});
+    else later(hitStop+launchMs+downMs,showHold);
+
+    const enhanced=emitCombatVfx('special',from,to,p,specialFxMs,true);
     if(!enhanced)fx('spark big',p.contactX,p.contactY,'',520);
     jobNumber(job,{...p,x:p.contactX},dir);jobCombo(job);
     shake(enhanced?(boss?22:17):13);
-  });
-  later(releaseMs,()=>{
-    stage().classList.remove('mb72-hitstop');
-    const anim=strikeAnimation(job);if(anim){anim.playbackRate=1;anim.currentTime=contactTime;anim.play();}
-    trace.phase='slow-flight';trace.releaseAt=Date.now();
-  });
-  later(releaseMs+launchMs,()=>{
-    trace.phase='landing';trace.landingAt=Date.now();
-    pose(to,'ko',downMs); announce('K.O.','ko'); Sfx.play('ko',a);
-    const koVoiceEnd=Sfx.playVoice?.('ko',b)||0;
-    Sfx.playKOAnnouncer?.(koVoiceEnd,downMs+finalHold);
-    if(emitCombatVfx('ko',from,to,point(to,.38),downMs,true))shake(boss?16:11);
-  });
-  later(retreatAt,()=>{
-    const current=offsetX(from);fa.getAnimations().forEach(x=>x.cancel());setOffset(from,0);
-    fa.animate([{transform:'translateX('+current+'px)'},{transform:'translateX(0)'}],{duration:retreatMs,easing:'ease-out'});
-    pose(from,'guard');
-  });
-  later(totalMs-finalHold,()=>{trace.phase='final-hold';trace.holdAt=Date.now();});
-  later(totalMs,()=>{trace.phase='completed';trace.completedAt=Date.now();finisherTrace.completions++;finishCombatJob(job);});
+  }
 }
 function playMissPose(t,token){
   pose(t,'miss');const epoch=poseEpoch[t];

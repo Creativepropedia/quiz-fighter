@@ -531,24 +531,35 @@ const Sfx = (() => {
     resetRound(){cancelOutcome();stopEffects();resetDuck();koAnnouncement=null;
       if(interacted&&!decoded.has(url(ANNOUNCER_FILES.ko)))loadSample(url(ANNOUNCER_FILES.ko),true,{priority:4});},
     playUI,playHomeUI,playAnnouncer,warmOpening,primeOpening,
-    playKOAnnouncer(voiceEnd=0, windowMs=1700) {
-      // One announcement per round. Schedule on the voice bus; reset/mute/pause
-      // cancels it in exactly the same way as the existing announcer.
+    playKOAnnouncer(_voiceEnd=0, windowMs=1700) {
+      // Same approved Clifford clip, now fires with its visual instead of
+      // waiting for the victim grunt. Never block or replay combat.
       if(koAnnouncement||scene!=='fight')return false;
       const b=decoded.get(url(ANNOUNCER_FILES.ko));
-      const duration=koCueDuration(b);
-      const available=Math.max(0,windowMs/1000-.12-duration);
-      // Let the original victim grunt lead when there is room; never overrun result audio.
-      const delay=Math.max(0,Math.min((Number(voiceEnd)||0)+.045,.85,available));
+      const duration=koCueDuration(b),delay=0;
       const track=koAnnouncement={name:'ko',status:'skipped',delay,at:Date.now(),windowMs};
       if(!playAnnouncer('ko',delay,false,track)){
         track.status=muted||!voiceVolume?'muted':document.hidden||paused?'inactive':!b?'not-ready':'blocked';
         return false;
       }
+      // Retain the character's voice, but briefly make room for the announcer.
+      // Existing per-source gains only: no new bus, decoder, file or timer.
+      try {
+        const now=ctx.currentTime;
+        for(const [source,event] of voiceActive){
+          if(event!=='special'&&event!=='hit')continue;
+          const gain=sourceGain.get(source);if(!gain)continue;
+          const level=gain.value;
+          gain.cancelScheduledValues(now);gain.setValueAtTime(level,now);
+          gain.linearRampToValueAtTime(level*.46,now+.035);
+          gain.setValueAtTime(level*.46,now+Math.max(.04,duration-.12));
+          gain.linearRampToValueAtTime(level,now+duration);
+        }
+      } catch(_) {}
       return true;
     },
-    koAnnouncerAudit:()=>({version:'8.4.2',ready:decoded.has(url(ANNOUNCER_FILES.ko)),plays:openingAudio.announcer.ko||0,last:koAnnouncement?{...koAnnouncement}:null}),
-    openingAudit:()=>({version:'8.4.2',context:ctx?.state||'not-started',musicFamily,menuTrack:MENU_TRACKS[menuIndex],musicPlaying:!!music&&!music.paused,ui:{...openingAudio.ui},announcer:{...openingAudio.announcer},filesReady:[...Object.values(UI_FILES),...Object.values(ANNOUNCER_FILES)].filter(f=>decoded.has(url(f))).length,totalFiles:Object.keys(UI_FILES).length+Object.keys(ANNOUNCER_FILES).length}),
+    koAnnouncerAudit:()=>({version:'8.4.3',ready:decoded.has(url(ANNOUNCER_FILES.ko)),plays:openingAudio.announcer.ko||0,last:koAnnouncement?{...koAnnouncement}:null}),
+    openingAudit:()=>({version:'8.4.3',context:ctx?.state||'not-started',musicFamily,menuTrack:MENU_TRACKS[menuIndex],musicPlaying:!!music&&!music.paused,ui:{...openingAudio.ui},announcer:{...openingAudio.announcer},filesReady:[...Object.values(UI_FILES),...Object.values(ANNOUNCER_FILES)].filter(f=>decoded.has(url(f))).length,totalFiles:Object.keys(UI_FILES).length+Object.keys(ANNOUNCER_FILES).length}),
     muted:()=>muted,
     volumes:()=>({bgm:bgmVolume,sfx:sfxVolume,voice:voiceVolume,muted}),
     setVolume(kind,value) {
