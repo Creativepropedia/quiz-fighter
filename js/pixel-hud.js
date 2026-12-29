@@ -257,13 +257,13 @@
   const r=stageNode.getBoundingClientRect(),text=n.textContent.trim();if(!text)return;
   let c,kind;
   if(n.classList.contains('combo')){
-   const t=n.classList.contains('L')?'L':'R',ko=s.koWinner===t&&s.hp[t==='L'?'R':'L']===0;
+   const t=n.classList.contains('L')?'L':'R',ko=n.dataset.combatKo==='1'||(!n.hasAttribute('data-combat-ko')&&s.koWinner===t&&s.hp[t==='L'?'R':'L']===0);
    const role=typeof CHARS!=='undefined'?CHARS[s.chars[t]]?.id:'';
    const p=ko?(role==='mr-million'?'violet':'gold'):t==='L'?'ice':'pink';
    c=panel(text,3,p,{ribbon:true,slant:1,depth:2,tag:ko?'FINISHER':'',wrap:portrait()});kind='move';
-   const v=get(t);if(v?.count>=2)showCombo(t,v.count,null,v.through);
+   const v=get(t),streak=Number(n.dataset.combatStreak??v?.count),answer=Number(n.dataset.combatAnswer??v?.through);if(streak>=2)showCombo(t,streak,null,answer);
   }else if(n.classList.contains('num')){
-   const ko=!!s.koWinner&&s.phase==='over';
+   const ko=n.dataset.combatKo==='1'||(!n.hasAttribute('data-combat-ko')&&!!s.koWinner&&s.phase==='over');
    c=panel(text,ko?5:4,ko?'gold':'ruby',{ribbon:false,slant:1,depth:3});
    kind='num';
   }else if(n.classList.contains('tag')){
@@ -298,7 +298,7 @@
       const target=portrait()?pad.querySelector('.mb-pad-scroll')||pad:pad;target.scrollTop=0;scrollKeys.set(pad,{team,index:team.index,intro:!!s.intro});
      }
     }
-    const hp=s.hp[t];box.dataset.hudHp=hp<=20?'danger':hp<=40?'warn':'normal';
+    const hp=window.MoneyBattleCombat?.visibleHP(t)??s.hp[t];box.dataset.hudHp=hp<=20?'danger':hp<=40?'warn':'normal';
     let el=box.querySelector('.mbhud-count');if(!el){el=document.createElement('span');el.className='mbhud-count';box.appendChild(el);}
     const v=count(t);el.hidden=s.phase==='idle'||v<2;const label='STREAK '+v;
     if(el.textContent!==label)el.textContent=label;el.dataset.mini='X'+v;

@@ -225,6 +225,8 @@ const Sfx = (() => {
   // Common arcade sounds and instant fallback if a file is unavailable or not yet decoded.
   // [wave, frequency start, frequency end, seconds, gain, delay].
   const SOUNDS = {
+    'menu-press':[['triangle',190,54,.11,.30,0],['noise',0,0,.045,.13,0],['square',520,220,.045,.07,0]],
+    'menu-slash':[['triangle',130,38,.19,.27,0],['noise',0,0,.14,.22,0]],
     click:[['square',660,440,.06,.07,0]], lock:[['triangle',330,660,.12,.16,0]],
     count:[['square',440,440,.12,.12,0]], go:[['sawtooth',330,880,.35,.16,0]],
     intro:[['triangle',220,440,.16,.13,0],['triangle',440,660,.23,.12,.15]],
@@ -378,6 +380,20 @@ const Sfx = (() => {
       return true;
     }catch(_){return false;}
   }
+  // V8.3.3 home-only: same approved mode/shutter samples; a short impact
+  // fallback when the first touch has unlocked audio but the sample is not decoded.
+  // All existing playUI/combat/announcer/BGM routes remain untouched.
+  function playHomeUI(name,level=1){
+    if(!['mode','shutter'].includes(name)||muted||sfxVolume===0||document.hidden||!interacted)return 'silent';
+    try{
+      if(!ensureContext()||ctx.state!=='running')return 'unavailable';
+      const f=url(UI_FILES[name]),buffer=decoded.get(f);
+      if(buffer){playUI(name,level);return 'asset'}
+      loadSample(f,false,{priority:4});
+      synth(name==='mode'?'menu-press':'menu-slash',clamp(level));
+      return 'fallback';
+    }catch(_){return 'unavailable'}
+  }
   function playAnnouncer(name,delay=0,outcome=false,track=null){
     if(muted||voiceVolume===0||document.hidden||paused||!ANNOUNCER_FILES[name])return false;
     try{
@@ -509,7 +525,7 @@ const Sfx = (() => {
       return seconds?Math.ceil((seconds+.30)*1000):0;
     },
     resetRound(){cancelOutcome();stopEffects();resetDuck();},
-    playUI,playAnnouncer,warmOpening,primeOpening,
+    playUI,playHomeUI,playAnnouncer,warmOpening,primeOpening,
     openingAudit:()=>({version:'7.4.1',context:ctx?.state||'not-started',musicFamily,menuTrack:MENU_TRACKS[menuIndex],musicPlaying:!!music&&!music.paused,ui:{...openingAudio.ui},announcer:{...openingAudio.announcer},filesReady:[...Object.values(UI_FILES),...Object.values(ANNOUNCER_FILES)].filter(f=>decoded.has(url(f))).length,totalFiles:Object.keys(UI_FILES).length+Object.keys(ANNOUNCER_FILES).length}),
     muted:()=>muted,
     volumes:()=>({bgm:bgmVolume,sfx:sfxVolume,voice:voiceVolume,muted}),

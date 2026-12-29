@@ -14,9 +14,11 @@ function renderTimers() {
 }
 function renderHP() {
   for (const t of TEAMS) {
-    const box = $('.hpbox.' + t), hp = S.hp[t];
-    box.querySelectorAll('.hpbar i').forEach(i => i.style.transform = `scaleX(${hp / CONFIG.HP})`);
-    box.querySelector('.hpnum').textContent = hp + ' / ' + CONFIG.HP;
+    const box = $('.hpbox.' + t), hp = visibleHP(t);
+    const transform=`scaleX(${hp / CONFIG.HP})`;
+    box.querySelectorAll('.hpbar i').forEach(i=>{if(i.style.transform!==transform)i.style.transform=transform;});
+    mb71Text(box.querySelector('.hpnum'),hp+' / '+CONFIG.HP);
+    box.dataset.hudHp=hp<=20?'danger':hp<=40?'warn':'normal';
   }
 }
 function hudName(t) { return (t === 'L' ? 'P1 ' : 'P2 ') + (S.online ? S.names[t] : CHARS[S.chars[t]][S.lang].name); }

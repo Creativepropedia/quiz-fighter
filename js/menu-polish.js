@@ -87,10 +87,12 @@
  const click=sel=>{const b=$(sel);if(b)b.click()};
  function soundText(){const b=$('#muteBtn');return b?b.textContent.replace(/^.*[：:]\s*/,''):''}
  function fillPanel(){
-  const t=T[lang()],hasAudio=!!$('#mbAudioMenu');
+  const t=T[lang()],hasAudio=!!$('#mbAudioMenu'),motion=window.MoneyBattleMenu?.motionPreference?.();
+  const motionName=lang()==='zh'?{system:'跟随系统',full:'完整',gentle:'轻量'}:{system:'System',full:'Full',gentle:'Gentle'};
   panel.innerHTML=`<h3>${t.settings}</h3>
    <button class="mbm-item" data-k="lang"><span>${t.lang}</span><span>${t.langV}</span></button>
    <button class="mbm-item" data-k="sound"><span>${t.sound}</span><span>${soundText()}</span></button>
+   ${motion?`<button class="mbm-item" data-k="motion"><span>${lang()==='zh'?'首页动效':'Menu effects'}</span><span>${motionName[motion]} ▸</span></button>`:''}
    ${hasAudio?`<button class="mbm-item" data-k="audio"><span>${t.audio}</span><span>▸</span></button>`:''}
    ${standalone?'':`<button class="mbm-item" data-k="install"><span>${t.install}</span><span>▸</span></button>`}
    <button class="mbm-item" disabled><span>${t.account}</span><span>${t.accountV}</span></button>`;
@@ -111,6 +113,7 @@
    const k=it.dataset.k;
    if(k==='lang'){click('#langG');setTimeout(fillPanel,0)}
    else if(k==='sound'){click('#muteBtn');setTimeout(fillPanel,0)}
+   else if(k==='motion'){const api=window.MoneyBattleMenu,opts=['system','full','gentle'];api?.setMotion(opts[(opts.indexOf(api.motionPreference())+1)%opts.length]);fillPanel()}
    else if(k==='audio'){togglePanel(false);click('#mbAudioMenu')}
    else if(k==='install'){togglePanel(false);openModal()}
   });

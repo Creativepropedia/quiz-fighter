@@ -162,8 +162,8 @@ function applyResult(t, result) {
   try { window.MoneyBattleResults?.accept(t,result); } catch (_) {}
   if (result !== 'correct') S.stats[t].bad++;
   if (result === 'correct') {
-    const o = other(t); S.hp[o] = Math.max(0, S.hp[o] - CONFIG.DMG);
-    attackVisual(t, o, S.hp[o] === 0); renderHP();
+    const o = other(t),before=S.hp[o]; S.hp[o] = Math.max(0, before - CONFIG.DMG);
+    attackVisual(t, o, S.hp[o] === 0, before-S.hp[o]); renderHP();
     if (S.hp[o] === 0) { finishGame('ko', t); return render(); }
   } else missVisual(t, result);
   render();
@@ -218,10 +218,14 @@ function scheduleResult(reason) {
   if (ko && S.koWinner !== S.winner) {
     // 若先收到对方的 over 消息，也按同一个胜者播放终结动作。
     S.hp[other(S.winner)] = 0;
-    cinematicKO(S.winner, other(S.winner));
+    forceCombatKO(S.winner, other(S.winner));
   }
+  // Authority and statistics are already committed; only the result presentation waits.
+  S.pausedAnims.forEach(a=>{if(a.playState==='paused')a.play()});S.pausedAnims=[];resumeCombat();
   const wait = ko ? Math.max(0, S.koUntil - Date.now()) : Math.max(250, (S.visualUntil || 0) - Date.now());
-  S.finishTimer = setTimeout(() => {
+  const showWhenReady=()=>{
+    if(combatBusy()){S.finishTimer=setTimeout(showWhenReady,80);return;}
+
     if (!ko) clearEffects(); // 清掉旧攻击的回调，保证平局 whiff 不被 guard 覆盖
     endPoses(); render();
     const ms = S.winner
@@ -235,7 +239,8 @@ function scheduleResult(reason) {
         try{window.MoneyBattleLearning?.sendTeacherReport()}catch(_){}
       }else enterRoundBreak();
     }, S.winner ? Math.max(ko ? 1200 : 900, ms + 150) : Math.max(1900, ms + 300));
-  }, wait);
+  };
+  S.finishTimer=setTimeout(showWhenReady,wait);
 }
 // A round ends after its existing KO/victory/whiff animation; only a completed match records progress.
 function recordProgress(){
@@ -316,7 +321,7 @@ function pauseGame(reason, by) {
   if (S.phase !== 'playing') return;
   if (S.paused) { if (reason !== 'user' && S.paused !== 'left' && S.paused !== reason) { if (S.paused === 'user') S.was = 'user'; S.paused = reason; render(); } return; }  // 对手离开/断线优先于普通暂停
   S.was = null; S.paused = reason; S.pausedBy = by || ''; S.pausedAt = Date.now();
-  S.pausedAnims = document.getAnimations().filter(a => a.playState === 'running'); S.pausedAnims.forEach(a => a.pause());
+  S.pausedAnims = document.getAnimations().filter(a => a.playState === 'running'); S.pausedAnims.forEach(a => a.pause()); pauseCombat();
   render();
 }
 function resumeGame() {
@@ -327,7 +332,7 @@ function resumeGame() {
     if (S.openingCountdownAt != null) S.openingCountdownAt += d;
   }
   for (const t of TEAMS) { S.teams[t].deadline += d; S.teams[t].advanceAt += d; }
-  S.paused = null; S.pausedAnims.forEach(a => { if (a.playState === 'paused') a.play(); }); S.pausedAnims = [];
+  S.paused = null; S.pausedAnims.forEach(a => { if (a.playState === 'paused') a.play(); }); S.pausedAnims = []; resumeCombat();
   render();
 }
 

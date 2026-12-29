@@ -86,9 +86,8 @@
 #game.mb81-menu-ready #scr-menu .mb81-mode small{font-size:10px}
 #game.mb81-menu-ready #scr-menu .mb81-teacher{margin-top:5px;min-height:38px}
 #game.mb81-menu-ready #scr-menu .mb81-mode .mb81-leds{display:none}}
-@media(prefers-reduced-motion:reduce){
-#game.mb81-menu-ready #scr-menu .mb81-burst,#game.mb81-menu-ready #scr-menu .mb81-halo{display:none!important}
-#game.mb81-menu-ready #scr-menu .mb81-trigger .mb81-cap{transition:none!important}}
+/* The per-menu preference chooses a gentle feedback path, rather than deleting
+   the transition for a system reduced-motion device. Other screens are untouched. */
 
 
 /* Reconcile the previous menu-only selectors and preserve the original settings and progress. */
@@ -153,7 +152,7 @@
 @keyframes mb81-impact-cut{0%{clip-path:polygon(-30% 0,-10% 0,-30% 100%,-50% 100%)}38%{clip-path:polygon(-10% 0,130% 0,110% 100%,-30% 100%)}62%{clip-path:polygon(-10% 0,130% 0,110% 100%,-30% 100%)}100%{clip-path:polygon(130% 0,150% 0,130% 100%,110% 100%)}}
 #game #scr-menu.mb81-impact-shake{animation:mb81-impact-shake .34s steps(8,end)}
 @keyframes mb81-impact-shake{0%,100%{transform:translate(0,0)}12%{transform:translate(-9px,4px)}25%{transform:translate(8px,-5px)}38%{transform:translate(-7px,-3px)}50%{transform:translate(5px,4px)}62%{transform:translate(-4px,1px)}75%{transform:translate(2px,-2px)}}
-@media(prefers-reduced-motion:reduce){#mb81-slash{display:none!important}#game #scr-menu.mb81-impact-shake{animation:none!important}}
+
 #mb81-slash.press-only>*{display:none}
 
 /* Short landscape on phones: side sprites are already hidden, so widen the console. */
@@ -173,3 +172,38 @@
  :root[lang=en] #game.mb81-menu-ready #scr-menu .mb81-mode b{font-family:"MB Arcade Latin",var(--mb-cjk);font-size:14px}
  #game.mb81-menu-ready #scr-menu .menuCard>.mb81-teacher{margin-top:5px;margin-bottom:1px}
 }
+
+/* V8.3.3 touch feedback — keep the approved artwork, more legible mechanical travel.
+   The mobile slash uses compositor-friendly transforms, not animated clip/mask geometry. */
+#game.mb81-touch.mb81-menu-ready #scr-menu .mb81-mode.pressed .mb81-cap{
+ transform:translate3d(0,12%,0) scale(.96);filter:brightness(.76);transition-duration:65ms
+}
+#game.mb81-touch.mb81-menu-ready #scr-menu .mb81-mode.fire .mb81-burst i{
+ height:5px;width:13px;animation-duration:.38s
+}
+#game.mb81-touch.mb81-menu-ready #scr-menu .mb81-mode.fire .mb81-halo{animation-duration:.33s;box-shadow:0 0 18px var(--accent),inset 0 0 10px var(--accent)}
+#game.mb81-touch #scr-menu.mb81-impact-shake{animation:mb833-touch-shake .38s steps(8,end)}
+@keyframes mb833-touch-shake{0%,100%{transform:translate3d(0,0,0)}12%{transform:translate3d(-10px,4px,0)}25%{transform:translate3d(9px,-5px,0)}38%{transform:translate3d(-7px,-3px,0)}50%{transform:translate3d(6px,4px,0)}62%{transform:translate3d(-4px,1px,0)}75%{transform:translate3d(2px,-2px,0)}}
+#game.mb81-touch #mb81-slash .mb81-lines{
+ /* Preserve the radial artwork; animate only opacity and scale on touch. */
+ -webkit-mask:none;mask:none;clip-path:none;transform-origin:var(--cx) var(--cy);
+ animation:mb833-touch-rays .48s steps(6,end) forwards
+}
+@keyframes mb833-touch-rays{0%{transform:scale(.04);opacity:.95}55%{opacity:.85}100%{transform:scale(1.7);opacity:0}}
+#game.mb81-touch #mb81-slash .mb81-cut{
+ inset:-12% -48%;clip-path:none;transform:translate3d(-125%,0,0) skewX(-13deg);
+ background:linear-gradient(90deg,#ffdc55 0 2.5%,#05060f 2.5% 97.5%,#59c7ff 97.5%);
+ animation:mb833-touch-cut .84s steps(12,end) .22s forwards;
+ will-change:transform
+}
+@keyframes mb833-touch-cut{0%{transform:translate3d(-125%,0,0) skewX(-13deg)}38%,62%{transform:translate3d(0,0,0) skewX(-13deg)}100%{transform:translate3d(125%,0,0) skewX(-13deg)}}
+/* Reduced-motion choice retains a visible button and dim cover without full-screen
+   flashing, radial motion or shaking. Full is an explicit user preference. */
+#game.mb81-menu-ready.mb81-gentle #scr-menu .mb81-mode.pressed .mb81-cap{transform:translateY(5%);filter:brightness(.86);transition:none!important}
+#game.mb81-gentle #scr-menu .mb81-mode .mb81-burst{display:none}
+#game.mb81-gentle #scr-menu .mb81-mode.fire .mb81-halo{animation:none;opacity:.85}
+#game.mb81-gentle #mb81-slash .mb81-lines,#game.mb81-gentle #mb81-slash .mb81-flash,#game.mb81-gentle #mb81-slash .mb81-ring{display:none}
+#game.mb81-gentle #mb81-slash .mb81-cut{inset:0;clip-path:none;transform:none;will-change:opacity;background:#05060f;animation:mb833-gentle-cut .36s linear forwards}
+@keyframes mb833-gentle-cut{0%{opacity:0}35%,72%{opacity:1}100%{opacity:0}}
+#game #scr-menu #mbm-panel{box-sizing:border-box;max-height:calc(100vh - var(--mb-top-safe,10px) - 66px);overflow:auto;overscroll-behavior:contain}
+@supports(height:100dvh){#game #scr-menu #mbm-panel{max-height:calc(100dvh - var(--mb-top-safe,10px) - 66px)}}

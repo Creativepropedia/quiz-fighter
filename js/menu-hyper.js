@@ -5,11 +5,21 @@
  */
 (()=>{
 'use strict';
-const VERSION='8.1.0',root=document.getElementById('game'),menu=document.getElementById('scr-menu');
+const VERSION='8.3.3',root=document.getElementById('game'),menu=document.getElementById('scr-menu');
 if(!root||!menu)return;
-const reduced=matchMedia('(prefers-reduced-motion:reduce)');
-const counters={activated:0,committed:0,slashes:0,ignored:0,skipped:0};
-let job=null,sequence=0,mounted=false,fault=null,lastAction=null;
+const reduced=matchMedia('(prefers-reduced-motion:reduce)'),coarse=matchMedia('(pointer:coarse)');
+const MOTION_KEY='mb.menu.motion.v1',MODES=['system','full','gentle'];
+let preference='system';
+try{const saved=localStorage.getItem(MOTION_KEY);if(MODES.includes(saved))preference=saved}catch(_){}
+const gentle=()=>preference==='gentle'||(preference==='system'&&reduced.matches);
+function motionPreference(){return preference}
+function setMotion(value){
+ if(!MODES.includes(value))return preference;
+ preference=value;try{localStorage.setItem(MOTION_KEY,value)}catch(_){}
+ return preference;
+}
+const counters={activated:0,committed:0,slashes:0,ignored:0,skipped:0,pressPaints:0,releases:0,hapticRequests:0,cancelled:0};
+let job=null,sequence=0,mounted=false,fault=null,lastAction=null,lastHaptic='not-requested',lastPressAudio=null,lastSlashAudio=null,lastSkip=null;
 const PRESS=175,COVER=560,TOTAL=1100;
 // Original pixel art render, two separate layers so the cap actually moves into its socket.
 const W=96,H=96,colors={
@@ -108,58 +118,140 @@ function mount(){
  }
 }
 function game(){return window.__game}
-function usable(){return mounted&&!reduced.matches&&!document.hidden&&overlay&&getComputedStyle(overlay).position==='absolute'}
+function usable(){return mounted&&!document.hidden&&overlay&&getComputedStyle(overlay).position==='absolute'}
 function delay(j,fn,ms){const id=setTimeout(()=>{if(job===j)fn()},ms);j.timers.push(id)}
-function cleanup(j=job){if(!j||job!==j)return;j.timers.forEach(clearTimeout);j.button?.classList.remove('pressed','fire');menu.classList.remove('mb81-impact-shake');overlay.className='';root.classList.remove('mb81-transition-active');job=null}
+// During this short home transition only, advance the CSS animations by rendered
+// frames. A stalled phone must not jump from press to a black screen without
+// ever showing the spark or shake. No layout read / loop when the menu is idle.
+function collectVisual(nodes){
+ const all=[];
+ for(const n of nodes)for(const a of n?.getAnimations?.()||[]){
+  if(!/^mb(?:81|833)-/.test(a.animationName||''))continue;
+  try{a.pause();a.currentTime=0;all.push(a)}catch(_){}
+ }
+ return all;
+}
+function visualClock(j,duration,animations,tick,finish){
+ let ended=false,last=null,elapsed=0,frame=0;
+ const complete=(watchdog=false)=>{if(ended||job!==j)return;ended=true;cancelAnimationFrame(frame);finish(watchdog)};
+ const draw=now=>{
+  if(job!==j||ended)return;
+  if(last!==null)elapsed=Math.min(duration,elapsed+Math.min(95,Math.max(0,now-last)));
+  last=now;
+  for(const a of animations){try{a.currentTime=elapsed}catch(_){}}
+  tick(elapsed);
+  if(elapsed>=duration)complete();
+  else {frame=requestAnimationFrame(draw);j.frame=frame;}
+ };
+ frame=requestAnimationFrame(draw);j.frame=frame;
+ // Fail open if the browser stops delivering frames despite a visible document.
+ delay(j,()=>{if(!ended){for(const a of animations)try{a.currentTime=duration}catch(_){};tick(duration,true);complete(true)}},duration+4300);
+}
+function cleanup(j=job){
+ if(!j||job!==j)return;
+ j.timers.forEach(clearTimeout);cancelAnimationFrame(j.frame||0);
+ j.button?.classList.remove('pressed','fire');menu.classList.remove('mb81-impact-shake');overlay.className='';
+ root.classList.remove('mb81-transition-active','mb81-touch','mb81-gentle');job=null;
+}
 function commit(j){
  if(job!==j||j.committed||!j.perform)return;
  if(game()?.S?.screen!=='menu'){cleanup(j);return}
  j.committed=true;counters.committed++;
  try{j.perform()}catch(e){fault=String(e);console.error('[Money Battle menu action]',e);cleanup(j)}
 }
-function cue(){try{game()?.Sfx?.playUI?.('shutter',.52)}catch(_){}}
+function haptic(j,e){
+ if(!j.touch||!e?.isTrusted){lastHaptic='not-requested';return}
+ if(typeof navigator.vibrate!=='function'){lastHaptic='unavailable';return}
+ // Invoke only in the trusted release event. Android may decline in system silent/DND.
+ try{const accepted=navigator.vibrate(j.gentle?18:[28,200,42]);counters.hapticRequests++;lastHaptic=accepted?'requested':'declined'}catch(_){lastHaptic='declined'}
+}
+function pressSound(j){
+ if(j.played||job!==j)return;
+ const sfx=game()?.Sfx,started=performance.now();
+ const attempt=()=>{
+  if(job!==j||j.played)return;
+  // The audio gesture listener runs in capture on touchend/pointerup. Wait briefly
+  // for AudioContext.resume(), not for a download, and never play the cue twice.
+  if(sfx?.openingAudit?.().context!=='running'&&!sfx?.muted?.()&&performance.now()-started<140){delay(j,attempt,24);return}
+  j.played=true;
+  try{if(sfx?.playHomeUI)lastPressAudio=sfx.playHomeUI('mode',j.touch ? .90 : .75);else{j.play();lastPressAudio='legacy'}}catch(e){fault=String(e)}
+ };
+ attempt();
+}
+function cue(j){try{
+ const sfx=game()?.Sfx;
+ lastSlashAudio=sfx?.playHomeUI?sfx.playHomeUI('shutter',j.touch ? .72 : .52):sfx?.playUI?.('shutter',.52);
+}catch(_){}}
 function launch(j){
  if(job!==j)return;
  try{
   const r=root.getBoundingClientRect(),hit=(j.button?.querySelector('.mb81-trigger')||j.button)?.getBoundingClientRect();
   const x=hit&&hit.width?hit.left+hit.width/2-r.left:r.width/2,y=hit&&hit.height?hit.top+hit.height/2-r.top:r.height/2;
   overlay.style.setProperty('--cx',Math.min(r.width,Math.max(0,x))+'px');overlay.style.setProperty('--cy',Math.min(r.height,Math.max(0,y))+'px');
-  overlay.className='';void overlay.offsetWidth;
-  root.classList.add('mb81-transition-active');overlay.className='run'+(j.home?' block':'');
-  if(j.home){menu.classList.remove('mb81-impact-shake');void menu.offsetWidth;menu.classList.add('mb81-impact-shake')}
-  counters.slashes++;cue();
-  delay(j,()=>{overlay.classList.add('covered');commit(j)},COVER);
-  // The cut is still fully opaque here; remove the backup cover before the opening sweep.
-  delay(j,()=>overlay.classList.remove('covered'),735);
-  delay(j,()=>cleanup(j),TOTAL);
+  // Keep the input shield active across the transition reset.
+  overlay.className='run block press-only';void overlay.offsetWidth;
+  overlay.className='run block';
+  if(!j.gentle){menu.classList.remove('mb81-impact-shake');void menu.offsetWidth;menu.classList.add('mb81-impact-shake')}
+  counters.slashes++;cue(j);
+  // Pause only these local CSS animations; other game/idle animations are not touched.
+  const animation=collectVisual([...overlay.children,menu]);
+  let covered=false,revealed=false;
+  visualClock(j,j.gentle?400:TOTAL,animation,(ms,watchdog=false)=>{
+   if(!covered&&ms>=(j.gentle?180:COVER)){covered=true;overlay.classList.add('covered');commit(j)}
+   if(!watchdog&&!revealed&&ms>=(j.gentle?260:735)){revealed=true;overlay.classList.remove('covered')}
+  },watchdog=>watchdog?delay(j,()=>cleanup(j),180):cleanup(j));
  }catch(e){fault=String(e);commit(j);cleanup(j)}
 }
-function activate(b,perform,play){
+function release(j,e){
+ if(job!==j||j.released)return;
+ j.released=true;j.waitRelease=false;counters.releases++;
+ haptic(j,e);pressSound(j);
+ j.button.classList.remove('fire');void j.button.offsetWidth;j.button.classList.add('fire');
+ const pressAnimations=collectVisual([...j.button.querySelectorAll('.mb81-burst i,.mb81-halo')]);
+ let painted=false;
+ visualClock(j,j.gentle?130:j.touch?230:PRESS,pressAnimations,()=>{
+  if(!painted){painted=true;counters.pressPaints++;}
+ },()=>{
+  for(const a of pressAnimations)try{a.play()}catch(_){}
+  j.button.classList.remove('pressed');launch(j);
+ });
+}
+function activate(b,perform,play,input=null){
  if(!mounted||!b||!menu.contains(b)||!['local','online','teacher'].includes(b.dataset.act)||game()?.S?.screen!=='menu')return false;
  if(job?.home){counters.ignored++;return true}
  if(job)cleanup(job);
- if(!usable()){counters.skipped++;return false}
- const j={id:++sequence,home:true,button:b,perform,committed:false,timers:[]};job=j;counters.activated++;lastAction=b.dataset.act;
- try{play()}catch(e){fault=String(e)}
+ if(!usable()){counters.skipped++;lastSkip=document.hidden?'hidden':'css';return false}
+ const touch=input?.pointerType==='touch'||coarse.matches;
+ const waitRelease=input?.type==='pointerdown'&&input?.pointerType==='touch';
+ const j={id:++sequence,home:true,button:b,perform,play,committed:false,timers:[],frame:0,
+  touch,gentle:gentle(),waitRelease,pointerId:input?.pointerId,released:false,played:false};
+ job=j;counters.activated++;lastAction=b.dataset.act;lastHaptic='not-requested';lastPressAudio=null;lastSlashAudio=null;lastSkip=null;
  try{
-  // pointerdown is the game's existing activation event; show cap travel before the slash.
-  b.classList.remove('fire');void b.offsetWidth;b.classList.add('pressed','fire');
+  // The only action on touchstart is visible depression. The trusted touch release
+  // unlocks iOS audio and grants Android vibration permission.
+  b.classList.remove('fire');void b.offsetWidth;b.classList.add('pressed');
+  root.classList.toggle('mb81-touch',touch);root.classList.toggle('mb81-gentle',j.gentle);
   root.classList.add('mb81-transition-active');
-  // Transparent pointer shield during the brief press stops accidental double-taps.
-  overlay.className='block run';overlay.style.setProperty('--cx','50%');overlay.style.setProperty('--cy','50%');overlay.classList.add('press-only');
-  delay(j,()=>{b.classList.remove('pressed');overlay.classList.remove('press-only');launch(j)},PRESS);
+  overlay.className='block run press-only';overlay.style.setProperty('--cx','50%');overlay.style.setProperty('--cy','50%');
+  if(!j.waitRelease)release(j,input);
+  // A lost/cancelled pointer must not leave the menu blocked indefinitely.
+  else delay(j,()=>{if(j.waitRelease){counters.cancelled++;cleanup(j)}},4000);
   return true;
  }catch(e){fault=String(e);commit(j);cleanup(j);return true}
 }
+document.addEventListener('pointerup',e=>{const j=job;if(j?.waitRelease&&e.pointerId===j.pointerId)release(j,e)},true);
+document.addEventListener('touchend',e=>{const j=job;if(j?.waitRelease)release(j,e)},{capture:true,passive:true});
+document.addEventListener('pointercancel',e=>{const j=job;if(j?.waitRelease&&e.pointerId===j.pointerId){counters.cancelled++;cleanup(j)}},true);
+document.addEventListener('touchcancel',()=>{const j=job;if(j?.waitRelease){counters.cancelled++;cleanup(j)}},{capture:true,passive:true});
 // Only the direct local home-to-select route already has a full-screen cover.
  // Every later select entry (join, rematch, etc.) uses the original V7.1 wipe.
 function ownsHomeSelect(){return !!(job?.home&&job.committed&&lastAction==='local'&&game()?.S?.screen==='select')}
-function settle(){if(job){const j=job;if(j.home&&!j.committed)commit(j);cleanup(j)}}
+function settle(){if(job){const j=job;if(j.home&&!j.committed&&!j.waitRelease)commit(j);cleanup(j)}}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)settle()});
-reduced.addEventListener?.('change',()=>{if(reduced.matches)settle()});
+reduced.addEventListener?.('change',()=>{if(preference==='system'&&reduced.matches)settle()});
 addEventListener('pagehide',()=>cleanup());
 mount();
-const api=Object.freeze({version:VERSION,activate,ownsHomeSelect,audit:()=>({version:VERSION,mounted,palette:'red-blue',transition:'impact-slash',active:!!job,lastAction,phase:job?(job.committed?'reveal':overlay?.classList.contains('press-only')?'press':'slash'):'idle',fault,...counters})});
+const api=Object.freeze({version:VERSION,activate,ownsHomeSelect,motionPreference,setMotion,audit:()=>({version:VERSION,mounted,palette:'red-blue',transition:'impact-slash',motion:preference,systemReduced:reduced.matches,effectiveMotion:gentle()?'gentle':'full',hapticSupported:typeof navigator.vibrate==='function',lastHaptic,lastPressAudio,lastSlashAudio,lastSkip,active:!!job,lastAction,phase:job?(job.committed?'reveal':overlay?.classList.contains('press-only')?'press':'slash'):'idle',fault,...counters})});
 window.MoneyBattleMenu=api;
 function attach(){if(game()){game().MenuUI=api;return}setTimeout(attach,80)}
 attach();
