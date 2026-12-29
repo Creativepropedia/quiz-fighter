@@ -5,7 +5,7 @@
   try {
     if(typeof window==='undefined'||!document.head) return;
     const version='5.1';
-    const url=p=>new URL(p+'?v='+((p==='js/vfx-engine.js'||p==='js/vfx-fallback.js')?(p==='js/vfx-engine.js'?'8.3.1':'5.1.2-mobile-finisher-7.2'):version),document.baseURI).href;
+    const url=p=>new URL(p+'?v='+((p==='js/vfx-engine.js'||p==='js/vfx-fallback.js')?(p==='js/vfx-engine.js'?'8.4.0':'5.1.2-mobile-finisher-7.2'):version),document.baseURI).href;
     const load=(path,done)=>{
       const n=document.createElement('script');n.src=url(path);n.async=true;
       if(done){n.onload=done;n.onerror=done;}
@@ -21,7 +21,8 @@ function emitCombatVfx(kind, from, to, hit, duration, cinematic=false) {
     const engine=typeof window!=='undefined'&&window.MoneyBattleVFX;
     if(!engine?.emit)return false;
     const dir=from==='L'?1:-1;
-    const anchor={...hit,x:hit.x-dir*hit.w*.18,ground:hit.ground??(hit.y+hit.h*.62)};
+    const exact=Number.isFinite(hit.contactX)&&Number.isFinite(hit.contactY);
+    const anchor={...hit,x:exact?hit.contactX:hit.x-dir*hit.w*.18,y:exact?hit.contactY:hit.y,exactContact:exact,ground:hit.ground??(hit.y+hit.h*.62)};
     return !!engine.emit(stage(),{kind,character:CHARS[S.chars[from]],dir,hit:anchor,
       attacker:point(from,.38),duration,cinematic,paused:()=>!!S.paused||S.screen!=='fight'});
   } catch (_) { return false; }
@@ -40,7 +41,7 @@ function clearCombatVfx() {
   try { if(typeof window!=='undefined')window.MoneyBattleVFX?.clear(); } catch (_) {}
 }
 // ---------- 格斗动画 ----------
-function pose(t, p, durationMs=0) { const f = fighter(t); poseEpoch[t]++; f.dataset.pose = p; Sprite.show(f, p, durationMs); }
+function pose(t, p, durationMs=0) { clearImpactHold(t); const f = fighter(t); poseEpoch[t]++; f.dataset.pose = p; Sprite.show(f, p, durationMs); }
 function point(t, fy, bounds=null) { const s = bounds||stage().getBoundingClientRect(), r = fighter(t).getBoundingClientRect(); return { x:r.left - s.left + r.width / 2, y:r.top - s.top + r.height * fy, w:r.width, h:r.height }; }
 function shake(px) {
   // Respect reduced-motion preference; camera-only transformation, no pose/time changes.
@@ -74,7 +75,7 @@ window.MoneyBattleFinisher = Object.freeze({
   audit:()=>({version:'7.2.0',starts:finisherTrace.starts,completions:finisherTrace.completions,
     ...finisherTrace.last,hitStopActive:stage().classList.contains('mb72-hitstop')})
 });
-// V8.3.4: independent attacker lanes with coordinated same-window exchanges.
+// V8.4.0: retain V8.3.4 independent lanes; add tightly bounded local impact choreography.
 // All HP/answer/round authority remains with game.js; only presentation is scheduled here.
 // Frames (1-based), forward reach and contact height measured from the existing 24 strips.
 // Coordinates are relative to the actual action box, not the idle hitbox.
@@ -90,8 +91,59 @@ const poseEpoch={L:0,R:0}, combatQueue=[], movement={L:null,R:null}, pendingDama
 const lanes={L:null,R:null}, reaction={L:null,R:null}, deferredMiss={L:null,R:null};
 const combatTasks=new Set();
 let combatActive=null, exchange=null, combatSequence=0, exchangeSequence=0;
-const COUNTER_HURT_MS=100, TRADE_FRAME_MS=64, LATE_COUNTER_MS=120;
-const newCombatStats=()=>({queued:0,contacts:0,completed:0,peakQueue:0,exchanges:0,peakActive:0,counters:0,last:null});
+const COUNTER_HURT_MS=100, TRADE_FRAME_MS=44, LATE_COUNTER_MS=120;
+const impactHolds={L:null,R:null};
+let normalCamera=null;
+// Cosmetic weight only. All correct answers still use the exact same configured damage.
+const WEIGHT=Object.freeze({
+  'ah-chye':[1,1], 'penny':[.87,.90], 'boss-lim':[1.15,1.12],
+  'budget-queen':[.89,.94], 'scam-buster':[1.02,1.03], 'startup-kid':[.91,.93],
+  'rich-auntie':[1.02,1], 'boxing-kangaroo':[1.14,1.04], 'greedy-bear':[1.22,1.24],
+  'mr-worker':[.96,1], 'money-god':[1.12,1.08], 'mr-million':[1.17,1.10]
+});
+const limit=(x,a,b)=>Math.max(a,Math.min(b,x));
+function reducedCombatMotion(){try{return !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches}catch(_){return false}}
+function impactProfile(job){
+  const kick=job.action==='kick',strength=WEIGHT[CHARS[S.chars[job.from]].id]?.[0]||1;
+  const mass=WEIGHT[CHARS[S.chars[job.to]].id]?.[1]||1,rm=reducedCombatMotion();
+  return {kind:kick?'kick':'punch',weight:strength,mass,
+    stop:Math.round(rm?(kick?26:20):limit((kick?48:34)*strength,28,60)),
+    recoil:rm?0:(kick?.19:.115)*strength/mass,
+    slideMs:Math.round((kick?125:92)*Math.min(strength,1.15)),
+    camera:rm?0:(kick?8.7:5.2)*strength,
+    cameraMs:kick?155:110};
+}
+function clearImpactHold(t){
+  const h=impactHolds[t];if(!h)return;
+  cancelTask(h.task);impactHolds[t]=null;
+  // A new pose owns its own CSS animation. Never resume another pose's hold.
+}
+function holdImpactPose(t,ms,frameTime){
+  clearImpactHold(t);
+  const a=fighter(t).querySelector('.act.on .sprs')?.getAnimations()[0];
+  if(!a||ms<=0)return;
+  const h=impactHolds[t]={animation:a,epoch:poseEpoch[t],task:null};
+  a.pause();if(Number.isFinite(frameTime))a.currentTime=frameTime;
+  h.task=combatDelay(ms,()=>{
+    if(impactHolds[t]!==h)return;impactHolds[t]=null;
+    if(h.epoch===poseEpoch[t]&&a.playState==='paused'&&!S.paused)a.play();
+  });
+}
+function normalShake(profile,dir){
+  if(profile.camera<=0)return;
+  const r=stage().getBoundingClientRect(),mobile=window.matchMedia?.('(max-width:820px), (max-height:520px)').matches;
+  const px=Math.min(profile.camera,Math.max(2,Math.min(mobile?8:12,r.width*.023,r.height*.05)));
+  if(normalCamera)normalCamera.cancel();
+  const tx=(x,y)=>'translate('+Math.round(x*px)+'px,'+Math.round(y*px)+'px)';
+  const a=normalCamera=stage().animate([
+    {transform:tx(dir,0),offset:0},{transform:tx(-dir*.62,-.28),offset:.25},
+    {transform:tx(dir*.34,.16),offset:.53},{transform:tx(-dir*.12,0),offset:.75},
+    {transform:'none',offset:1}
+  ],{duration:profile.cameraMs,easing:'linear'});
+  a.onfinish=()=>{if(normalCamera===a)normalCamera=null;};
+}
+
+const newCombatStats=()=>({queued:0,contacts:0,completed:0,peakQueue:0,exchanges:0,peakActive:0,counters:0,lightHits:0,heavyHits:0,hitStops:0,recoilStarts:0,closeStarts:0,lastImpact:null,last:null});
 let combatStats=newCombatStats();
 function visibleHP(t){return Math.max(0,Math.min(CONFIG.HP,S.hp[t]+pendingDamage[t]));}
 function cancelTask(task){if(!task)return;clearTimeout(task.id);combatTasks.delete(task);}
@@ -115,9 +167,10 @@ function cancelMove(t){
 }
 function resetCombatTimeline(){
   for(const task of combatTasks)clearTimeout(task.id);combatTasks.clear();combatActive=null;exchange=null;combatQueue.length=0;
+  if(normalCamera){normalCamera.cancel();normalCamera=null;}
   for(const t of TEAMS){
     if(movement[t]){movement[t].animation.onfinish=null;movement[t].animation.cancel();movement[t]=null;}
-    lanes[t]=null;reaction[t]=null;pendingDamage[t]=0;deferredMiss[t]=null;
+    lanes[t]=null;reaction[t]=null;impactHolds[t]=null;pendingDamage[t]=0;deferredMiss[t]=null;
   }
   combatStats=newCombatStats();
 }
@@ -127,12 +180,12 @@ function offsetX(t){
   return transform==='none'?0:new DOMMatrixReadOnly(transform).m41;
 }
 function homePoint(t,fy,bounds){const p=point(t,fy,bounds);p.x-=offsetX(t);return p;}
-function moveCombat(t,dest,ms,easing,done){
+function moveCombat(t,dest,ms,easing,done,kind='dash'){
   const f=fighter(t),from=offsetX(t),old=movement[t];
   if(old){old.animation.onfinish=null;old.animation.cancel();}
   f.style.transform='translateX('+from+'px)';
   const animation=f.animate([{transform:'translateX('+from+'px)'},{transform:'translateX('+dest+'px)'}],{duration:ms,easing,fill:'forwards'});
-  const record=movement[t]={animation,dest};
+  const record=movement[t]={animation,dest,kind};
   animation.onfinish=()=>{
     if(movement[t]!==record)return;
     f.style.transform=dest?'translateX('+dest+'px)':'';animation.onfinish=null;animation.cancel();movement[t]=null;
@@ -154,17 +207,19 @@ function contactInfo(job){
 }
 function strikeBox(job){
   const f=fighter(job.from),p=f.getBoundingClientRect(),layer=f.querySelector('.act[data-p~="'+job.action+'"]');
-  if(!layer)return {width:p.width,height:p.height,top:p.top};
+  if(!layer)return {width:p.width,height:p.height,top:p.top,left:p.left};
   // Measure this existing strip even when hidden; no canvas or new image decoding.
   const hidden=!layer.classList.contains('on');
   if(hidden){layer.style.visibility='hidden';layer.style.display='block';}
   const r=layer.getBoundingClientRect();
   if(hidden){layer.style.display='';layer.style.visibility='';}
-  return {width:r.width||p.width,height:r.height||p.height,top:r.height?r.top:p.top};
+  return {width:r.width||p.width,height:r.height||p.height,top:r.height?r.top:p.top,left:r.width?r.left:p.left};
 }
 function gapFor(job,b){const box=strikeBox(job);return Math.max(b.w*.27,box.width*(job.info.reach-.5)+b.w*.18);}
 function singleGeometry(job,planned=false){
-  const bounds=stage().getBoundingClientRect(),a=homePoint(job.from,.5,bounds),b=planned&&movement[job.to]?.dest===0?homePoint(job.to,.5,bounds):point(job.to,.5,bounds),dir=job.from==='L'?1:-1;
+  const bounds=stage().getBoundingClientRect(),a=homePoint(job.from,.5,bounds),b=point(job.to,.5,bounds),dir=job.from==='L'?1:-1;
+  // Predict the end of a short recoil/retreat instead of chasing an obsolete coordinate.
+  if(planned&&movement[job.to])b.x+=movement[job.to].dest-offsetX(job.to);
   const target=b.x-dir*gapFor(job,b);
   const dest=dir*Math.max(0,dir*(target-a.x));
   return {bounds,dir,dest};
@@ -214,32 +269,61 @@ function retire(t){
   // A recovering target stays put if a counter is already approaching it.
   // This avoids a last-frame teleport when the counter reaches contact.
   const incoming=lanes[other(t)];if(incoming&&!incoming.contact)return;
-  if(Math.abs(offsetX(t))>.5)moveCombat(t,0,150,'ease-out',pumpCombat);
+  if(Math.abs(offsetX(t))>.5)moveCombat(t,0,150,'ease-out',pumpCombat,'retreat');
   else{cancelMove(t);setOffset(t,0);}
 }
-function clearReaction(t){const r=reaction[t];if(r){cancelTask(r.unlock);cancelTask(r.end);reaction[t]=null;}}
-function hurt(t){
+function clearReaction(t){const r=reaction[t];if(r){cancelTask(r.unlock);cancelTask(r.end);cancelTask(r.recoilTask);reaction[t]=null;}}
+function recoilTarget(t,profile,r){
+  if(reaction[t]!==r||!profile.recoil)return;
+  const bounds=stage().getBoundingClientRect(),p=point(t,.5,bounds),home=homePoint(t,.5,bounds),dir=t==='L'?-1:1;
+  // Bound the extra slide beyond the neutral position to the available arena
+  // margin. A narrow phone cannot throw a fighter outside the original play area.
+  const art=fighter(t).querySelector('.act.on')?.getBoundingClientRect();
+  const half=Math.min((art?.width||p.w)*.5,p.w*.56),edge=dir<0?Math.min(home.x,half+bounds.width*.012):Math.max(home.x,bounds.width-half-bounds.width*.012);
+  const room=Math.max(0,dir*(edge-p.x)),dist=Math.min(room,p.w*profile.recoil,bounds.width*.045);
+  if(dist<1)return;
+  const dest=offsetX(t)+dir*dist;combatStats.recoilStarts++;
+  r.slide=dist;
+  moveCombat(t,dest,profile.slideMs,'cubic-bezier(.12,.70,.30,1)',pumpCombat,'recoil');
+}
+function hurt(t,profile){
   // A hit cancels only recovery/retreat, never an unspent confirmed attack.
   const prev=lanes[t];if(prev?.contact){cancelTask(prev.task);lanes[t]=null;prev.phase='completed';combatStats.completed++;}
   clearReaction(t);cancelMove(t);pose(t,'hurt');
-  const r=reaction[t]={ready:false,unlock:null,end:null};
+  const stop=profile?.stop||0,r=reaction[t]={ready:false,unlock:null,end:null,recoilTask:null,slide:0};
+  if(stop)holdImpactPose(t,stop,0);
+  if(profile?.recoil)r.recoilTask=combatDelay(stop,()=>recoilTarget(t,profile,r));
+  // The counter window is unchanged; holding/recoiling never waits for the full hit strip.
   r.unlock=combatDelay(COUNTER_HURT_MS,()=>{if(reaction[t]!==r)return;r.ready=true;pumpCombat();});
-  r.end=combatDelay(Sprite.duration(CHARS[S.chars[t]],'hurt')||400,()=>{
+  r.end=combatDelay((Sprite.duration(CHARS[S.chars[t]],'hurt')||400)+stop,()=>{
     if(reaction[t]!==r)return;clearReaction(t);retire(t);pumpCombat();
   });
 }
-function impactEffects(job,b,dir){
+function impactEffects(job,b,dir,profile){
   Sfx.play(job.action==='jab'?'punch':'kick',CHARS[S.chars[job.from]]);
   Sfx.play('hit',CHARS[S.chars[job.to]],{level:.48});
   const enhanced=emitCombatVfx(job.action==='jab'?'punch':'kick',job.from,job.to,b);
-  if(!enhanced)fx('spark big',b.x-dir*b.w*.18,b.y,'',520);
+  if(!enhanced)fx('spark big',b.contactX,b.contactY,'',520);
   jobNumber(job,b,dir);jobCombo(job);
-  return enhanced?(job.action==='jab'?9:13):7;
+  const info={from:job.from,to:job.to,role:CHARS[S.chars[job.from]].id,action:job.action,
+    stopMs:profile.stop,contactX:b.contactX,contactY:b.contactY,tipX:b.tipX,tipY:b.tipY,
+    recoil:profile.recoil,at:job.impactAt};
+  job.choreography=info;combatStats.lastImpact=info;
+  combatStats[profile.kind==='kick'?'heavyHits':'lightHits']++;combatStats.hitStops++;
+  return profile;
 }
 function hitPoint(job){
-  const bounds=stage().getBoundingClientRect(),b=point(job.to,.38,bounds),box=strikeBox(job);
+  const bounds=stage().getBoundingClientRect(),b=point(job.to,.38,bounds),box=strikeBox(job),dir=job.from==='L'?1:-1;
+  const tipX=box.left-bounds.left+box.width*(dir>0?job.info.reach:1-job.info.reach);
+  const tipY=box.top-bounds.top+box.height*job.info.height;
   b.ground=b.y+b.h*.62;
-  b.y=Math.max(b.y-b.h*.25,Math.min(b.y+b.h*.35,box.top-bounds.top+box.height*job.info.height));
+  // For long limbs/weapons crossing the rival, contact is the intersecting part
+  // of their body, not the tip protruding through it. Mirror the exact same calibration for P2.
+  const near=b.x-dir*b.w*.30,inside=b.x+dir*b.w*.06;
+  b.contactX=limit(tipX,Math.min(near,inside),Math.max(near,inside));
+  b.contactY=limit(tipY,b.y-b.h*.25,b.y+b.h*.35);
+  b.contactX=limit(b.contactX,2,Math.max(2,bounds.width-2));b.contactY=limit(b.contactY,2,Math.max(2,bounds.height-2));
+  b.tipX=tipX;b.tipY=tipY;b.y=b.contactY;
   return b;
 }
 function normalContact(job){
@@ -248,10 +332,11 @@ function normalContact(job){
   // leave a hit effect at an old home position.
   cancelMove(job.from);setOffset(job.from,singleGeometry(job).dest);
   const a=strikeAnimation(job);if(a){a.currentTime=strikeTime(job);a.playbackRate=1;}
-  const b=hitPoint(job),dir=job.from==='L'?1:-1;
-  hurt(job.to);registerContact(job);shake(impactEffects(job,b,dir));
+  const b=hitPoint(job),dir=job.from==='L'?1:-1,profile=impactProfile(job);
+  holdImpactPose(job.from,profile.stop,strikeTime(job));hurt(job.to,profile);registerContact(job);
+  normalShake(impactEffects(job,b,dir,profile),dir);
   job.phase='recovery';
-  job.task=combatDelay(Math.max(80,job.info.ms-strikeTime(job)),()=>{
+  job.task=combatDelay(Math.max(80,job.info.ms-strikeTime(job))+profile.stop,()=>{
     if(lanes[job.from]!==job)return;
     lanes[job.from]=null;job.phase='completed';combatStats.completed++;
     retire(job.from);pumpCombat();
@@ -260,16 +345,22 @@ function normalContact(job){
 }
 function singleStart(job){
   const start=point(job.from,.5),dest=singleGeometry(job,true).dest,dx=dest-offsetX(job.from);
-  job.phase='approach';pose(job.from,'dash');
-  moveCombat(job.from,dest,DASH_MS,'ease-in',()=>{
+  const homeGap=Math.max(1,homePoint('R',.5).x-homePoint('L',.5).x);
+  const travel=Math.abs(dx),dashMs=Math.max(65,Math.min(DASH_MS,DASH_MS*travel/(homeGap*.36)));
+  const windup=()=>{
     if(lanes[job.from]!==job||job.pair)return;
-    setOffset(job.from,singleGeometry(job).dest);
+    // A short chase can arrive before the rival's retreat finishes. Keep its
+    // projected endpoint through windup rather than snapping toward a transient position.
+    setOffset(job.from,singleGeometry(job,true).dest);
     pose(job.from,job.action);job.phase='windup';
     job.task=combatDelay(strikeTime(job),()=>normalContact(job));
-  });
-  // Wait one display frame before the trail; a same-tick pairing uses only
-  // the new convergence paths, never the discarded full-arena trail.
-  job.task=combatDelay(18,()=>{if(lanes[job.from]===job&&!job.pair&&job.phase==='approach')emitTravelVfx('dash',job.from,start,dx,DASH_MS-18);});
+  };
+  // A counter already in striking range attacks directly: no running in place.
+  if(travel<Math.max(3,start.w*.035)){combatStats.closeStarts++;windup();return;}
+  if(dashMs<DASH_MS)combatStats.closeStarts++;
+  job.phase='approach';pose(job.from,'dash');
+  moveCombat(job.from,dest,dashMs,'cubic-bezier(.35,.05,.65,1)',windup);
+  job.task=combatDelay(18,()=>{if(lanes[job.from]===job&&!job.pair&&job.phase==='approach')emitTravelVfx('dash',job.from,start,dx,Math.max(70,dashMs-18));});
 }
 function exchangeContact(pair){
   if(exchange!==pair)return;
@@ -281,16 +372,16 @@ function exchangeContact(pair){
   pair.task=combatDelay(TRADE_FRAME_MS,()=>{
     if(exchange!==pair)return;
     const g=pairGeometry(pair);for(const t of TEAMS)setOffset(t,g[t]);
-    const hits=TEAMS.map(t=>({job:pair.jobs[t],b:hitPoint(pair.jobs[t]),dir:t==='L'?1:-1}));
+    const hits=TEAMS.map(t=>({job:pair.jobs[t],b:hitPoint(pair.jobs[t]),dir:t==='L'?1:-1,profile:impactProfile(pair.jobs[t])}));
     // Remove both action locks before installing hurt; neither confirmed action is discarded.
     for(const {job} of hits){lanes[job.from]=null;job.contact=false;}
     exchange=null;
-    for(const t of TEAMS)hurt(t);
+    for(const {job,profile} of hits)hurt(job.to,profile);
     // Commit both displayed HP changes in one browser task and one HUD render.
     const stamp=Date.now();for(const {job} of hits)registerContact(job,false,stamp);renderHP();
-    let amplitude=0;
-    for(const {job,b,dir} of hits){amplitude=Math.max(amplitude,impactEffects(job,b,dir));job.phase='completed';combatStats.completed++;}
-    shake(amplitude);pumpCombat();
+    let strongest=hits[0];
+    for(const hit of hits){const {job,b,dir,profile}=hit;impactEffects(job,b,dir,profile);if(profile.camera>strongest.profile.camera)strongest=hit;job.phase='completed';combatStats.completed++;}
+    normalShake(strongest.profile,strongest.dir);pumpCombat();
   });
 }
 function exchangeStart(first,second){
@@ -383,9 +474,10 @@ function forceCombatKO(from,to){
 }
 const copyJob=j=>j?{...j,task:undefined,info:j.info?{...j.info}:undefined}:null;
 window.MoneyBattleCombat=Object.freeze({
-  audit:()=>({version:'8.3.4',busy:combatBusy(),active:copyJob(combatActive||lanes[combatStats.last?.from]||lanes.L||lanes.R),
+  audit:()=>({version:'8.4.0',busy:combatBusy(),active:copyJob(combatActive||lanes[combatStats.last?.from]||lanes.L||lanes.R),
     activeBySide:{L:copyJob(lanes.L),R:copyJob(lanes.R)},exchange:exchange?{id:exchange.id,phase:exchange.phase}:null,
-    retreating:TEAMS.filter(t=>movement[t]?.dest===0&&!lanes[t]),
+    retreating:TEAMS.filter(t=>movement[t]?.kind==='retreat'&&!lanes[t]),
+    recoiling:TEAMS.filter(t=>movement[t]?.kind==='recoil'),holding:TEAMS.filter(t=>impactHolds[t]),
     hp:{...S.hp},displayHP:{L:visibleHP('L'),R:visibleHP('R')},pending:{...pendingDamage},
     ...combatStats,last:copyJob(combatStats.last),queueDepth:combatQueue.length}),
   visibleHP

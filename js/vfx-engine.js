@@ -6,7 +6,7 @@
  const fallback=window.MoneyBattleVFX;
  if(fallback?.version==='8.3.1')return;
  const M=window.MoneyBattleVFXAssets;if(!M||!M.assets||!M.roles)return;
- const VERSION='8.3.1', ASSET_VERSION='5.1', MAX_EVENTS=8, MAX_PIXELS=610000, MAX_CACHE=10000000, MAX_LOAD=3;
+ const VERSION='8.4.0', ASSET_VERSION='5.1', MAX_EVENTS=8, MAX_PIXELS=610000, MAX_CACHE=10000000, MAX_LOAD=3;
  const clamp=(n,a,b)=>Math.max(a,Math.min(b,n)), mix=(a,b,t)=>a+(b-a)*t, ease=t=>1-(1-clamp(t,0,1))**2;
  const aliases={'abacus-master':'budget-queen','budget-bear':'greedy-bear'};
  function idOf(c){let id=String(c?.id??c??'').trim().toLowerCase().replace(/[ ._]+/g,'-');return aliases[id]||id}
@@ -185,13 +185,13 @@
     draw(fg,k,q,X,Y,w,h,rm?.85:1,dir,0,true);
     const contact=roleKey(role,'normal-contact');
     const hitKey=ready(contact)?contact:'common/hit';
-    sub(fg,hitKey,p*1.35,x,y+sc*19,sc*n.spark,rm?.36:.60,dir);
+    sub(fg,hitKey,p*1.35,x,e.exactContact?y:y+sc*19,sc*n.spark,rm?.36:.60,dir);
     if(n.dust&&!rm)sub(bg,'common/dust',p,x-dir*H*.035,g,sc*.62,.44,dir);
    }else{
     // V5.0 shared artwork is retained exactly as the immediate local fallback.
     const h=Math.min(H*(kick?.71:.55),W*(kick?.60:.46));
     draw(fg,sharedNormal(e.kind),p,clamp(x+dir*H*.035,h*.31,W-h*.31),y-(kick?H*.025:0),h*(kick?1.05:1),h,rm?.82:1,dir,0,true);
-    sub(fg,'common/hit',clamp(p*1.14,0,1),x,y+sc*24,sc*.92,.64,dir);
+    sub(fg,'common/hit',clamp(p*1.14,0,1),x,e.exactContact?y:y+sc*24,sc*.92,.64,dir);
     if(kick&&!rm)sub(bg,'common/slash',p,x-dir*H*.13,g,sc*.91,.40,dir);
    }
    return true;
@@ -258,14 +258,14 @@
    const D=dims(true),hit=o.hit,attack=o.attacker||hit;if(!D||!hit||![hit.x,hit.y,hit.h,attack.x,attack.y].every(Number.isFinite))return false;
    const dir=o.dir===-1?-1:1,travel=clamp(Number(o.duration)||170,100,450);
    const life=kind==='dash'?(rm?travel:travel+480):kind==='charge'?(rm?travel:travel+150):kind==='special'?(rm?650:clamp(Number(o.duration)||1300,650,o.cinematic?3400:1850)):kind==='ko'?(rm?300:clamp(Number(o.duration)||800,400,o.cinematic?2000:1250)):kind==='reward'?940:kind==='kick'?(rm?220:565):(rm?200:450);
-   const e={kind,role,primary,dir,rm,life,start:window.performance.now(),x:clamp(hit.x/D.w,-.08,1.08),y:clamp(hit.y/D.h,.04,.95),ax:clamp(attack.x/D.w,-.08,1.08),ay:clamp(attack.y/D.h,0,1),g:clamp((Number.isFinite(hit.ground)?hit.ground:hit.y+hit.h*.62)/D.h,.20,.99),paused:o.paused};
+   const e={kind,role,primary,dir,rm,life,exactContact:isNormal&&hit.exactContact===true,start:window.performance.now(),x:clamp(hit.x/D.w,-.08,1.08),y:clamp(hit.y/D.h,.04,.95),ax:clamp(attack.x/D.w,-.08,1.08),ay:clamp(attack.y/D.h,0,1),g:clamp((Number.isFinite(hit.ground)?hit.ground:hit.y+hit.h*.62)/D.h,.20,.99),paused:o.paused};
    if(kind==='special')events=events.filter(e=>e.dir!==dir||e.kind!=='charge');
    // No stack of boss backdrops on KO. Fade the old effect in its own natural timeline.
    if(events.length>=MAX_EVENTS){events.shift();dropped++}
    events.push(e);if(kind==='ko')host.classList.add('mb-vfx-ko');
    counts[kind]++;if(kind==='dash'&&!rm&&ready('common/coin'))counts.coin++;
    last={kind,role,dir,life,primary};
-   if(isNormal){last.characterSpecific=primary===unique;normalCounts[last.characterSpecific?'characterSpecific':'sharedFallback']++}
+   if(isNormal){last.exactContact=e.exactContact;last.contact={x:hit.x,y:hit.y};last.characterSpecific=primary===unique;normalCounts[last.characterSpecific?'characterSpecific':'sharedFallback']++}
    if(!raf)raf=window.requestAnimationFrame(frame);return true;
   }catch(e){fault=String(e);return useFallback(stage,o)}
  }
