@@ -5,7 +5,7 @@
   try {
     if(typeof window==='undefined'||!document.head) return;
     const version='5.1';
-    const url=p=>new URL(p+'?v='+((p==='js/vfx-engine.js'||p==='js/vfx-fallback.js')?(p==='js/vfx-engine.js'?'8.4.0':'5.1.2-mobile-finisher-7.2'):version),document.baseURI).href;
+    const url=p=>new URL(p+'?v='+((p==='js/vfx-engine.js'||p==='js/vfx-fallback.js')?(p==='js/vfx-engine.js'?'8.4.1':'5.1.2-mobile-finisher-7.2'):version),document.baseURI).href;
     const load=(path,done)=>{
       const n=document.createElement('script');n.src=url(path);n.async=true;
       if(done){n.onload=done;n.onerror=done;}
@@ -27,13 +27,13 @@ function emitCombatVfx(kind, from, to, hit, duration, cinematic=false) {
       attacker:point(from,.38),duration,cinematic,paused:()=>!!S.paused||S.screen!=='fight'});
   } catch (_) { return false; }
 }
-function emitTravelVfx(kind, from, start, dx, duration) {
+function emitTravelVfx(kind, from, start, dx, duration, cinematic=false) {
   try {
     const engine=typeof window!=='undefined'&&window.MoneyBattleVFX;
     if(!engine?.emit)return false;
     const chest={...start,y:start.y-start.h*.12,ground:start.y+start.h*.50};
     return !!engine.emit(stage(),{kind,character:CHARS[S.chars[from]],dir:from==='L'?1:-1,
-      attacker:chest,hit:{...chest,x:chest.x+dx},duration,paused:()=>!!S.paused||S.screen!=='fight'});
+      attacker:chest,hit:{...chest,x:chest.x+dx},duration,cinematic,paused:()=>!!S.paused||S.screen!=='fight'});
   } catch (_) {return false;}
 }
 function secretVfxRole(c) {return ['money-god','mr-million'].includes(String(c?.id||'').toLowerCase().trim().replace(/[ ._]+/g,'-'));}
@@ -69,10 +69,20 @@ function clearEffects(keepCombat=false) {
 }
 const DASH_MS = 170;
 // Cosmetic timeline only: no network messages, HP, answer clocks or result rules.
-const FINISHER = Object.freeze({hitStop:160, finalHold:350, retreat:300});
+const FINISHER = Object.freeze({finalHold:350, retreat:300, poseHold:110});
+// Original release frames, normalized contact position, wind-up playback rate, impact hold.
+// The role profiles change presentation only, not damage or KO eligibility.
+const SPECIAL_CONTACT=Object.freeze({
+ 'ah-chye':[7,.86,.46,2.6,150], 'boss-lim':[7,.94,.46,2.5,180],
+ 'boxing-kangaroo':[7,.68,.17,2.8,155], 'budget-queen':[8,.97,.43,2.8,155],
+ 'greedy-bear':[8,.91,.86,2.5,190], 'money-god':[8,.91,.83,2.4,220],
+ 'mr-million':[8,.97,.46,2.4,230], 'mr-worker':[9,.72,.15,3.0,155],
+ 'penny':[8,.96,.44,2.8,145], 'rich-auntie':[7,.88,.53,2.6,165],
+ 'scam-buster':[7,.90,.38,2.6,165], 'startup-kid':[8,.83,.22,2.8,155]
+});
 const finisherTrace = {starts:0,completions:0,last:null};
 window.MoneyBattleFinisher = Object.freeze({
-  audit:()=>({version:'7.2.0',starts:finisherTrace.starts,completions:finisherTrace.completions,
+  audit:()=>({version:'8.4.1',starts:finisherTrace.starts,completions:finisherTrace.completions,
     ...finisherTrace.last,hitStopActive:stage().classList.contains('mb72-hitstop')})
 });
 // V8.4.0: retain V8.3.4 independent lanes; add tightly bounded local impact choreography.
@@ -474,7 +484,7 @@ function forceCombatKO(from,to){
 }
 const copyJob=j=>j?{...j,task:undefined,info:j.info?{...j.info}:undefined}:null;
 window.MoneyBattleCombat=Object.freeze({
-  audit:()=>({version:'8.4.0',busy:combatBusy(),active:copyJob(combatActive||lanes[combatStats.last?.from]||lanes.L||lanes.R),
+  audit:()=>({version:'8.4.1',busy:combatBusy(),active:copyJob(combatActive||lanes[combatStats.last?.from]||lanes.L||lanes.R),
     activeBySide:{L:copyJob(lanes.L),R:copyJob(lanes.R)},exchange:exchange?{id:exchange.id,phase:exchange.phase}:null,
     retreating:TEAMS.filter(t=>movement[t]?.kind==='retreat'&&!lanes[t]),
     recoiling:TEAMS.filter(t=>movement[t]?.kind==='recoil'),holding:TEAMS.filter(t=>impactHolds[t]),
@@ -485,50 +495,61 @@ window.MoneyBattleCombat=Object.freeze({
 // 必杀终结：只在最后一击启动，素材采用同一段 down.png 的原有分段。
 function cinematicKO(from, to, job) {
   clearEffects(true);
-  const a = CHARS[S.chars[from]], b = CHARS[S.chars[to]];
-  const specialMs = Sprite.duration(a, 'special', true) || 2600;
-  const launchMs = Sprite.duration(b, 'launch', true) || 2240;
-  const downMs = Sprite.duration(b, 'ko', true) || 1400;
-  const {hitStop, finalHold, retreat:retreatMs} = FINISHER;
-  const totalMs=DASH_MS+hitStop+Math.max(specialMs+retreatMs,launchMs+downMs)+finalHold;
-  const dir = from === 'L' ? 1 : -1, fa = fighter(from);
-  const bounds=stage().getBoundingClientRect(),pa = point(from, .5,bounds), pb = point(to, .5,bounds);
-  const dx = dir * Math.max(0, (pb.x - pa.x) * dir - pa.w * 1.05);
-  S.koWinner = from;
-  const started=Date.now();
-  S.koUntil = started + totalMs;
+  const a=CHARS[S.chars[from]], b=CHARS[S.chars[to]], boss=secretVfxRole(a);
+  const specialMs=Sprite.duration(a,'special',true)||2600;
+  const launchMs=Sprite.duration(b,'launch',true)||2240, downMs=Sprite.duration(b,'ko',true)||1400;
+  const frames=a.sprite?.actions?.[a.sprite?.poses?.special]?.frames||10;
+  const [frame,reach,height,rate,stop]=SPECIAL_CONTACT[a.id]||[7,.88,.45,2.6,160];
+  job.info={frame:Math.min(frame,frames),frames,reach,height,ms:specialMs};
+  const contactTime=strikeTime(job), windupMs=Math.round(contactTime/rate);
+  const hitStop=reducedCombatMotion()?Math.min(65,stop):stop;
+  const finalHold=FINISHER.finalHold+(boss?100:0), retreatMs=FINISHER.retreat;
+  const impactMs=DASH_MS+windupMs, releaseMs=impactMs+hitStop;
+  const remainingMs=specialMs-contactTime, retreatAt=releaseMs+remainingMs+FINISHER.poseHold;
+  const totalMs=Math.ceil(Math.max(retreatAt+retreatMs,releaseMs+launchMs+downMs)+finalHold);
+  const dir=from==='L'?1:-1, fa=fighter(from);
+  const pa=point(from,.5), dx=singleGeometry(job).dest;
+  const place=()=>{fa.getAnimations().forEach(x=>x.cancel());setOffset(from,singleGeometry(job).dest);};
+  S.koWinner=from;const started=Date.now();S.koUntil=started+totalMs;
   finisherTrace.starts++;
-  const trace=finisherTrace.last={phase:'approach',from,to,attacker:a.id,victim:b.id,
-    started,totalMs,hitStopMs:hitStop,specialMs,launchMs,downMs,holdMs:finalHold};
-  pose(from, 'dash');
-  fa.animate([{ transform:'translateX(0)' }, { transform:`translateX(${dx}px)` }], { duration:DASH_MS, easing:'ease-in', fill:'forwards' });
-  emitTravelVfx('charge', from, pa, dx, DASH_MS);
-  later(DASH_MS, () => {
-    const p = point(to, .38);
-    // One intentional contact freeze; not a repeated frame-rate or global time-scale change.
-    trace.phase='impact-hold';trace.impactAt=Date.now();
-    stage().classList.add('mb72-hitstop');
-    pose(from, 'special', specialMs); pose(to, 'launch', launchMs);
-    registerContact(job);
-    Sfx.play('special', a); Sfx.play('hit', b, { level:.38 });
-    const enhanced = emitCombatVfx('special', from, to, p, specialMs+hitStop, true);
-    if (!enhanced) fx('spark big', p.x - dir * p.w * .18, p.y, '', 520);
-    jobNumber(job,p,dir);jobCombo(job);
-    shake(enhanced ? (secretVfxRole(a) ? 22 : 17) : 13);
+  const trace=finisherTrace.last={phase:'approach',from,to,attacker:a.id,victim:b.id,boss,started,totalMs,
+    contactFrame:job.info.frame,frames,contactTime,windupMs,windupRate:rate,hitStopMs:hitStop,
+    specialMs,launchMs,downMs,holdMs:finalHold,impactMs,remainingMs};
+  pose(from,'dash');
+  fa.animate([{transform:'translateX(0)'},{transform:'translateX('+dx+'px)'}],{duration:DASH_MS,easing:'ease-in',fill:'forwards'});
+  later(DASH_MS,()=>{
+    place();trace.phase='windup';trace.windupAt=Date.now();
+    pose(from,'special',specialMs);
+    const anim=strikeAnimation(job);if(anim)anim.playbackRate=rate;
+    emitTravelVfx('charge',from,point(from,.5),0,windupMs,true);
   });
-  later(DASH_MS + hitStop, () => {
+  later(impactMs,()=>{
+    place();const p=hitPoint(job);
+    trace.phase='impact-hold';trace.impactAt=Date.now();trace.contact={x:p.contactX,y:p.contactY,tipX:p.tipX,tipY:p.tipY};
+    // Pin the release frame before changing visible HP or starting the victim animation.
+    const anim=strikeAnimation(job);if(anim){anim.pause();anim.playbackRate=1;anim.currentTime=contactTime;}
+    pose(to,'launch',launchMs);stage().classList.add('mb72-hitstop');
+    registerContact(job);
+    Sfx.play('special',a); Sfx.play('hit',b,{level:.38});
+    const enhanced=emitCombatVfx('special',from,to,p,Math.max(1400,remainingMs+hitStop+500),true);
+    if(!enhanced)fx('spark big',p.contactX,p.contactY,'',520);
+    jobNumber(job,{...p,x:p.contactX},dir);jobCombo(job);
+    shake(enhanced?(boss?22:17):13);
+  });
+  later(releaseMs,()=>{
     stage().classList.remove('mb72-hitstop');
+    const anim=strikeAnimation(job);if(anim){anim.playbackRate=1;anim.currentTime=contactTime;anim.play();}
     trace.phase='slow-flight';trace.releaseAt=Date.now();
   });
-  later(DASH_MS + hitStop + launchMs, () => {
+  later(releaseMs+launchMs,()=>{
     trace.phase='landing';trace.landingAt=Date.now();
-    pose(to, 'ko', downMs); announce('K.O.', 'ko'); Sfx.play('ko', a); Sfx.playVoice?.('ko', b);
-    if (emitCombatVfx('ko', from, to, point(to,.38), downMs, true)) shake(secretVfxRole(a) ? 16 : 11);
+    pose(to,'ko',downMs); announce('K.O.','ko'); Sfx.play('ko',a); Sfx.playVoice?.('ko',b);
+    if(emitCombatVfx('ko',from,to,point(to,.38),downMs,true))shake(boss?16:11);
   });
-  later(DASH_MS + hitStop + specialMs, () => {
-    fa.getAnimations().forEach(x => x.cancel());
-    fa.animate([{ transform:`translateX(${dx}px)` }, { transform:'translateX(0)' }], { duration:retreatMs, easing:'ease-out' });
-    pose(from, 'guard');
+  later(retreatAt,()=>{
+    const current=offsetX(from);fa.getAnimations().forEach(x=>x.cancel());setOffset(from,0);
+    fa.animate([{transform:'translateX('+current+'px)'},{transform:'translateX(0)'}],{duration:retreatMs,easing:'ease-out'});
+    pose(from,'guard');
   });
   later(totalMs-finalHold,()=>{trace.phase='final-hold';trace.holdAt=Date.now();});
   later(totalMs,()=>{trace.phase='completed';trace.completedAt=Date.now();finisherTrace.completions++;finishCombatJob(job);});
