@@ -74,7 +74,8 @@ window.MoneyBattleFinisher = Object.freeze({
   audit:()=>({version:'7.2.0',starts:finisherTrace.starts,completions:finisherTrace.completions,
     ...finisherTrace.last,hitStopActive:stage().classList.contains('mb72-hitstop')})
 });
-// V8.3.2: one contact timeline per arena, independent of quiz/network authority.
+// V8.3.4: independent attacker lanes with coordinated same-window exchanges.
+// All HP/answer/round authority remains with game.js; only presentation is scheduled here.
 // Frames (1-based), forward reach and contact height measured from the existing 24 strips.
 // Coordinates are relative to the actual action box, not the idle hitbox.
 const CONTACT = Object.freeze({
@@ -86,31 +87,41 @@ const CONTACT = Object.freeze({
  'money-god':[[4,.921,.589],[4,.713,.619]], 'mr-million':[[3,.815,.464],[4,.874,.506]]
 });
 const poseEpoch={L:0,R:0}, combatQueue=[], movement={L:null,R:null}, pendingDamage={L:0,R:0};
-const deferredMiss={L:null,R:null};
-let combatActive=null, combatTimer=null, combatSequence=0;
-let combatStats={queued:0,contacts:0,completed:0,peakQueue:0,last:null};
+const lanes={L:null,R:null}, reaction={L:null,R:null}, deferredMiss={L:null,R:null};
+const combatTasks=new Set();
+let combatActive=null, exchange=null, combatSequence=0, exchangeSequence=0;
+const COUNTER_HURT_MS=100, TRADE_FRAME_MS=64, LATE_COUNTER_MS=120;
+const newCombatStats=()=>({queued:0,contacts:0,completed:0,peakQueue:0,exchanges:0,peakActive:0,counters:0,last:null});
+let combatStats=newCombatStats();
 function visibleHP(t){return Math.max(0,Math.min(CONFIG.HP,S.hp[t]+pendingDamage[t]));}
-function resetCombatTimeline(){
-  clearTimeout(combatTimer?.id);combatTimer=null;combatActive=null;combatQueue.length=0;
-  for(const t of TEAMS){if(movement[t]){movement[t].animation.onfinish=null;movement[t].animation.cancel();movement[t]=null;}pendingDamage[t]=0;deferredMiss[t]=null;}
-  combatStats={queued:0,contacts:0,completed:0,peakQueue:0,last:null};
-}
-function combatBusy(){return !!(combatActive||combatQueue.length||movement.L||movement.R);}
-function pauseCombat(){
-  if(combatTimer?.id!=null){clearTimeout(combatTimer.id);combatTimer.left=Math.max(0,combatTimer.due-performance.now());combatTimer.id=null;}
-}
-function resumeCombat(){
-  if(combatTimer&&combatTimer.id==null)armCombatTimer();
-  pumpCombat();
-}
-function armCombatTimer(){
-  if(!combatTimer||S.paused)return;
-  const task=combatTimer;task.due=performance.now()+task.left;
-  task.id=setTimeout(()=>{if(combatTimer!==task)return;combatTimer=null;task.fn();},task.left);
-}
+function cancelTask(task){if(!task)return;clearTimeout(task.id);combatTasks.delete(task);}
 function combatDelay(ms,fn){
-  clearTimeout(combatTimer?.id);combatTimer={left:Math.max(0,ms),id:null,fn};armCombatTimer();
+  const task={left:Math.max(0,ms),id:null,fn};combatTasks.add(task);armCombatTimer(task);return task;
 }
+function armCombatTimer(task){
+  if(!combatTasks.has(task)||task.id!=null||S.paused)return;
+  task.due=performance.now()+task.left;
+  task.id=setTimeout(()=>{if(!combatTasks.delete(task))return;task.id=null;task.fn();},task.left);
+}
+function pauseCombat(){
+  for(const task of combatTasks)if(task.id!=null){clearTimeout(task.id);task.left=Math.max(0,task.due-performance.now());task.id=null;}
+}
+function resumeCombat(){for(const task of combatTasks)armCombatTimer(task);pumpCombat();}
+function cancelMove(t){
+  const from=offsetX(t),m=movement[t];
+  if(m){m.animation.onfinish=null;m.animation.cancel();movement[t]=null;}
+  fighter(t).style.transform=from?'translateX('+from+'px)':'';
+  return from;
+}
+function resetCombatTimeline(){
+  for(const task of combatTasks)clearTimeout(task.id);combatTasks.clear();combatActive=null;exchange=null;combatQueue.length=0;
+  for(const t of TEAMS){
+    if(movement[t]){movement[t].animation.onfinish=null;movement[t].animation.cancel();movement[t]=null;}
+    lanes[t]=null;reaction[t]=null;pendingDamage[t]=0;deferredMiss[t]=null;
+  }
+  combatStats=newCombatStats();
+}
+function combatBusy(){return !!(combatActive||exchange||combatQueue.length||lanes.L||lanes.R||movement.L||movement.R||reaction.L||reaction.R);}
 function offsetX(t){
   const transform=getComputedStyle(fighter(t)).transform;
   return transform==='none'?0:new DOMMatrixReadOnly(transform).m41;
@@ -151,18 +162,34 @@ function strikeBox(job){
   if(hidden){layer.style.display='';layer.style.visibility='';}
   return {width:r.width||p.width,height:r.height||p.height,top:r.height?r.top:p.top};
 }
-function approach(job){
-  const bounds=stage().getBoundingClientRect(),a=homePoint(job.from,.5,bounds),b=homePoint(job.to,.5,bounds);
-  const box=strikeBox(job),dir=job.from==='L'?1:-1;
-  const gap=Math.max(b.w*.27,box.width*(job.info.reach-.5)+b.w*.18);
-  const dest=dir*Math.max(0,(b.x-a.x)*dir-gap);
-  return {bounds,a,b,dest,dir};
+function gapFor(job,b){const box=strikeBox(job);return Math.max(b.w*.27,box.width*(job.info.reach-.5)+b.w*.18);}
+function singleGeometry(job,planned=false){
+  const bounds=stage().getBoundingClientRect(),a=homePoint(job.from,.5,bounds),b=planned&&movement[job.to]?.dest===0?homePoint(job.to,.5,bounds):point(job.to,.5,bounds),dir=job.from==='L'?1:-1;
+  const target=b.x-dir*gapFor(job,b);
+  const dest=dir*Math.max(0,dir*(target-a.x));
+  return {bounds,dir,dest};
 }
-function registerContact(job){
+function pairGeometry(pair){
+  const bounds=stage().getBoundingClientRect(),l=homePoint('L',.5,bounds),r=homePoint('R',.5,bounds);
+  const actualL=point('L',.5,bounds),actualR=point('R',.5,bounds);
+  const gl=gapFor(pair.jobs.L,r),gr=gapFor(pair.jobs.R,l);
+  // A long-reaching punch must not force the shorter kick to hit empty air.
+  // Keep both in contact range (small torso tolerance), while retaining left/right order.
+  const gap=Math.max(0,Math.min(r.x-l.x,(gl+gr)/2,gl+r.w*.04,gr+l.w*.04));
+  const left=Math.max(l.x,Math.min(r.x-gap,(actualL.x+actualR.x-gap)/2));
+  return {L:left-l.x,R:left+gap-r.x};
+}
+function setOffset(t,dest){fighter(t).style.transform=Math.abs(dest)>.01?'translateX('+dest+'px)':'';}
+function strikeAnimation(job){return fighter(job.from).querySelector('.act.on .sprs')?.getAnimations()[0];}
+function strikeTime(job){return job.info.ms*(job.info.frame-.5)/job.info.frames;}
+function freezeStrike(job){
+  const a=strikeAnimation(job);if(a){a.pause();a.currentTime=strikeTime(job);}
+}
+function registerContact(job,paint=true,stamp=Date.now()){
   if(job.contact)return;
   job.contact=true;pendingDamage[job.to]=Math.max(0,pendingDamage[job.to]-job.damage);
-  combatStats.contacts++;job.phase='impact';job.impactAt=Date.now();
-  renderHP();
+  combatStats.contacts++;job.phase='impact';job.impactAt=stamp;
+  if(paint)renderHP();
 }
 function jobCombo(job){
   const n=fx('combo '+job.from,null,null,'<b>'+CHARS[S.chars[job.from]][S.lang].move+'!</b>',850);
@@ -172,58 +199,175 @@ function jobNumber(job,b,dir){
   const n=fx('num',b.x+dir*b.w*.25,b.y-b.h*.08,'−'+job.damage,900);n.dataset.combatKo=job.ko?'1':'0';
 }
 function finishCombatJob(job){
-  if(combatActive!==job)return;
-  combatStats.completed++;job.phase='completed';combatActive=null;
+  if(job.ko){
+    if(combatActive!==job)return;
+    combatActive=null;
+  }else{
+    if(lanes[job.from]!==job)return;
+    cancelTask(job.task);lanes[job.from]=null;
+  }
+  combatStats.completed++;job.phase='completed';pumpCombat();
+}
+function retire(t){
+  if(lanes[t]||reaction[t]||combatActive)return;
+  pose(t,'guard');
+  // A recovering target stays put if a counter is already approaching it.
+  // This avoids a last-frame teleport when the counter reaches contact.
+  const incoming=lanes[other(t)];if(incoming&&!incoming.contact)return;
+  if(Math.abs(offsetX(t))>.5)moveCombat(t,0,150,'ease-out',pumpCombat);
+  else{cancelMove(t);setOffset(t,0);}
+}
+function clearReaction(t){const r=reaction[t];if(r){cancelTask(r.unlock);cancelTask(r.end);reaction[t]=null;}}
+function hurt(t){
+  // A hit cancels only recovery/retreat, never an unspent confirmed attack.
+  const prev=lanes[t];if(prev?.contact){cancelTask(prev.task);lanes[t]=null;prev.phase='completed';combatStats.completed++;}
+  clearReaction(t);cancelMove(t);pose(t,'hurt');
+  const r=reaction[t]={ready:false,unlock:null,end:null};
+  r.unlock=combatDelay(COUNTER_HURT_MS,()=>{if(reaction[t]!==r)return;r.ready=true;pumpCombat();});
+  r.end=combatDelay(Sprite.duration(CHARS[S.chars[t]],'hurt')||400,()=>{
+    if(reaction[t]!==r)return;clearReaction(t);retire(t);pumpCombat();
+  });
+}
+function impactEffects(job,b,dir){
+  Sfx.play(job.action==='jab'?'punch':'kick',CHARS[S.chars[job.from]]);
+  Sfx.play('hit',CHARS[S.chars[job.to]],{level:.48});
+  const enhanced=emitCombatVfx(job.action==='jab'?'punch':'kick',job.from,job.to,b);
+  if(!enhanced)fx('spark big',b.x-dir*b.w*.18,b.y,'',520);
+  jobNumber(job,b,dir);jobCombo(job);
+  return enhanced?(job.action==='jab'?9:13):7;
+}
+function hitPoint(job){
+  const bounds=stage().getBoundingClientRect(),b=point(job.to,.38,bounds),box=strikeBox(job);
+  b.ground=b.y+b.h*.62;
+  b.y=Math.max(b.y-b.h*.25,Math.min(b.y+b.h*.35,box.top-bounds.top+box.height*job.info.height));
+  return b;
+}
+function normalContact(job){
+  if(lanes[job.from]!==job||job.contact||job.pair)return;
+  // Both coordinates are sampled at contact; resize or a moving target cannot
+  // leave a hit effect at an old home position.
+  cancelMove(job.from);setOffset(job.from,singleGeometry(job).dest);
+  const a=strikeAnimation(job);if(a){a.currentTime=strikeTime(job);a.playbackRate=1;}
+  const b=hitPoint(job),dir=job.from==='L'?1:-1;
+  hurt(job.to);registerContact(job);shake(impactEffects(job,b,dir));
+  job.phase='recovery';
+  job.task=combatDelay(Math.max(80,job.info.ms-strikeTime(job)),()=>{
+    if(lanes[job.from]!==job)return;
+    lanes[job.from]=null;job.phase='completed';combatStats.completed++;
+    retire(job.from);pumpCombat();
+  });
   pumpCombat();
 }
-function pumpCombat(){
-  if(S.paused||S.screen!=='fight'||combatActive)return;
-  const next=combatQueue[0];
-  if(!next){
-    for(const t of TEAMS){const miss=deferredMiss[t];if(miss&&!movement[t]){deferredMiss[t]=null;if(S.phase==='playing'&&S.teams[t].token===miss.token)playMissPose(t,miss.token);}}
-    return;
-  }
-  // Never cut off a normal retreat to start a cinematic. Normal counters may
-  // begin while the opponent retreats: the destination is their HOME position.
-  if(next.ko&&(movement.L||movement.R))return;
-  const job=combatActive=combatQueue.shift();
-  combatStats.last=job;job.phase='approach';job.startedAt=Date.now();
-  if(job.ko){cinematicKO(job.from,job.to,job);return;}
-  job.info=contactInfo(job);
-  const {dest,dir}=approach(job),start=point(job.from,.5),dx=dest-offsetX(job.from);
-  pose(job.from,'dash');deferredMiss[job.from]=null;deferredMiss[job.to]=null;
+function singleStart(job){
+  const start=point(job.from,.5),dest=singleGeometry(job,true).dest,dx=dest-offsetX(job.from);
+  job.phase='approach';pose(job.from,'dash');
   moveCombat(job.from,dest,DASH_MS,'ease-in',()=>{
-    if(combatActive!==job)return;
-    // A rotated phone can change home positions during the dash; use the new layout.
-    const target=approach(job).dest;
-    fighter(job.from).style.transform=target?'translateX('+target+'px)':'';
+    if(lanes[job.from]!==job||job.pair)return;
+    setOffset(job.from,singleGeometry(job).dest);
     pose(job.from,job.action);job.phase='windup';
-    const ms=job.info.ms,delay=ms*(job.info.frame-.5)/job.info.frames;
-    combatDelay(delay,()=>{
-      if(combatActive!==job)return;
-      const geometry=approach(job);
-      fighter(job.from).style.transform=geometry.dest?'translateX('+geometry.dest+'px)':'';
-      const b=point(job.to,.38),box=strikeBox(job);
-      b.ground=b.y+b.h*.62;
-      b.y=Math.max(b.y-b.h*.25,Math.min(b.y+b.h*.35,box.top-geometry.bounds.top+box.height*job.info.height));
-      pose(job.to,'hurt');registerContact(job);
-      Sfx.play(job.action==='jab'?'punch':'kick',CHARS[S.chars[job.from]]);
-      Sfx.play('hit',CHARS[S.chars[job.to]],{level:.48});
-      const enhanced=emitCombatVfx(job.action==='jab'?'punch':'kick',job.from,job.to,b);
-      if(!enhanced)fx('spark big',b.x-dir*b.w*.18,b.y,'',520);
-      jobNumber(job,b,dir);jobCombo(job);
-      shake(enhanced?(job.action==='jab'?9:13):7);
-      // Preserve the complete attack AND hit strip before yielding the actors.
-      const recovery=Math.max(ms-delay,Sprite.duration(CHARS[S.chars[job.to]],'hurt')||400);
-      combatDelay(recovery,()=>{
-        if(combatActive!==job)return;
-        pose(job.from,'guard');pose(job.to,'guard');job.phase='retreat';
-        moveCombat(job.from,0,150,'ease-out',()=>pumpCombat());
-        finishCombatJob(job);
-      });
-    });
+    job.task=combatDelay(strikeTime(job),()=>normalContact(job));
   });
-  emitTravelVfx('dash',job.from,start,dx,DASH_MS);
+  // Wait one display frame before the trail; a same-tick pairing uses only
+  // the new convergence paths, never the discarded full-arena trail.
+  job.task=combatDelay(18,()=>{if(lanes[job.from]===job&&!job.pair&&job.phase==='approach')emitTravelVfx('dash',job.from,start,dx,DASH_MS-18);});
+}
+function exchangeContact(pair){
+  if(exchange!==pair)return;
+  const g=pairGeometry(pair);
+  for(const t of TEAMS){cancelMove(t);setOffset(t,g[t]);freezeStrike(pair.jobs[t]);pair.jobs[t].phase='contact-frame';}
+  pair.phase='contact-frame';
+  // A sprite has one visible pose: show BOTH attack contact frames first,
+  // then BOTH hurt strips, HP changes and hit effects together.
+  pair.task=combatDelay(TRADE_FRAME_MS,()=>{
+    if(exchange!==pair)return;
+    const g=pairGeometry(pair);for(const t of TEAMS)setOffset(t,g[t]);
+    const hits=TEAMS.map(t=>({job:pair.jobs[t],b:hitPoint(pair.jobs[t]),dir:t==='L'?1:-1}));
+    // Remove both action locks before installing hurt; neither confirmed action is discarded.
+    for(const {job} of hits){lanes[job.from]=null;job.contact=false;}
+    exchange=null;
+    for(const t of TEAMS)hurt(t);
+    // Commit both displayed HP changes in one browser task and one HUD render.
+    const stamp=Date.now();for(const {job} of hits)registerContact(job,false,stamp);renderHP();
+    let amplitude=0;
+    for(const {job,b,dir} of hits){amplitude=Math.max(amplitude,impactEffects(job,b,dir));job.phase='completed';combatStats.completed++;}
+    shake(amplitude);pumpCombat();
+  });
+}
+function exchangeStart(first,second){
+  const pair=exchange={id:++exchangeSequence,jobs:{[first.from]:first,[second.from]:second},phase:'approach',task:null,arrived:0};
+  combatStats.exchanges++;
+  // Preserve an already-visible anticipation frame instead of restarting it.
+  // Slow its remaining anticipation gently while the other fighter closes in.
+  const g=pairGeometry(pair);
+  const homeGap=Math.max(1,homePoint('R',.5).x-homePoint('L',.5).x);
+  const travel=Math.max(...TEAMS.map(t=>Math.abs(g[t]-offsetX(t))));
+  const dashMs=Math.max(70,Math.min(DASH_MS,DASH_MS*travel/(homeGap*.35)));
+  const joinTime=dashMs+strikeTime(second);
+  for(const t of TEAMS){
+    const job=pair.jobs[t];cancelTask(job.task);job.pair=pair.id;
+    job.progress=job.phase==='windup'?Math.max(0,Math.min(strikeTime(job)-16,Number(strikeAnimation(job)?.currentTime)||0)):0;
+    if(job.phase==='windup'){
+      const a=strikeAnimation(job);if(a){a.currentTime=job.progress;a.playbackRate=(strikeTime(job)-job.progress)/joinTime;a.play();}
+    }else pose(t,'dash');
+    job.phase='approach';
+  }
+  for(const t of TEAMS){
+    const job=pair.jobs[t],start=point(t,.5),dx=g[t]-offsetX(t);
+    moveCombat(t,g[t],dashMs,'ease-in',()=>{
+      if(exchange!==pair||++pair.arrived<2)return;
+      const next=pairGeometry(pair);
+      for(const side of TEAMS)setOffset(side,next[side]);
+      pair.phase='windup';
+      // Use equal impact time without changing the sprite sheets or clipping
+      // either attack's anticipation. An earlier animation continues from its current frame.
+      for(const side of TEAMS){
+        const j=pair.jobs[side];if(fighter(side).dataset.pose===j.action)j.progress=Math.max(0,Math.min(strikeTime(j)-8,Number(strikeAnimation(j)?.currentTime)||0));
+      }
+      const remaining=TEAMS.map(side=>strikeTime(pair.jobs[side])-pair.jobs[side].progress);
+      const duration=Math.max(80,...remaining);
+      for(const side of TEAMS){
+        const j=pair.jobs[side];if(fighter(side).dataset.pose!==j.action)pose(side,j.action);
+        const a=strikeAnimation(j);
+        if(a){a.currentTime=j.progress;a.playbackRate=(strikeTime(j)-j.progress)/duration;a.play();}
+        j.phase='windup';
+      }
+      pair.task=combatDelay(duration,()=>exchangeContact(pair));
+    });
+    if(Math.abs(dx)>3)emitTravelVfx('dash',t,start,dx,dashMs);
+  }
+}
+function startNormal(job){
+  const t=job.from,otherJob=lanes[job.to];
+  if(reaction[t]||movement[t]||otherJob?.contact)combatStats.counters++;
+  clearReaction(t);cancelMove(t);deferredMiss[t]=null;deferredMiss[job.to]=null;
+  lanes[t]=job;job.info=contactInfo(job);job.startedAt=Date.now();combatStats.last=job;
+  combatStats.peakActive=Math.max(combatStats.peakActive,TEAMS.filter(side=>lanes[side]).length);
+  if(otherJob&&!otherJob.contact&&!otherJob.pair&&['approach','windup'].includes(otherJob.phase))exchangeStart(otherJob,job);
+  else singleStart(job);
+}
+function pumpCombat(){
+  if(S.paused||S.screen!=='fight'||combatActive||exchange)return;
+  // Only a final KO uses an arena-wide lock. Normal jobs can skip an older
+  // blocked same-side job, but never jump ahead of the accepted KO.
+  for(let i=0;i<combatQueue.length;){
+    const job=combatQueue[i],t=job.from;
+    if(job.ko){
+      if(i===0&&!lanes.L&&!lanes.R&&!movement.L&&!movement.R&&!reaction.L&&!reaction.R){
+        combatQueue.shift();combatActive=job;combatStats.last=job;job.phase='approach';job.startedAt=Date.now();cinematicKO(job.from,job.to,job);
+      }
+      break;
+    }
+    // Don't unnaturally hold an almost-landed strike for a new windup. A very
+    // late response waits only for contact and the short hurt beat, never full recovery.
+    const rival=lanes[job.to],late=rival?.phase==='windup'&&rival.task&&rival.task.due-performance.now()<=LATE_COUNTER_MS;
+    if(!lanes[t]&&!late&&(!reaction[t]||reaction[t].ready)){
+      combatQueue.splice(i,1);startNormal(job);if(exchange)return;
+    }else i++;
+  }
+  // Only play whiff once the relevant fighter is free; it cannot overwrite a hit.
+  if(!combatActive&&!exchange&&!combatQueue.length&&!lanes.L&&!lanes.R&&!reaction.L&&!reaction.R&&!movement.L&&!movement.R){
+    for(const t of TEAMS){const miss=deferredMiss[t];if(miss){deferredMiss[t]=null;if(S.phase==='playing'&&S.teams[t].token===miss.token)playMissPose(t,miss.token);}}
+  }
 }
 function attackVisual(from,to,ko,damage=CONFIG.DMG){
   const job={id:++combatSequence,from,to,ko,damage,action:ko?'special':attackKind(from),answer:S.teams[from].answered,
@@ -237,11 +381,13 @@ function forceCombatKO(from,to){
   clearEffects();
   attackVisual(from,to,true,Math.min(CONFIG.DMG,CONFIG.HP-S.hp[to]));
 }
+const copyJob=j=>j?{...j,task:undefined,info:j.info?{...j.info}:undefined}:null;
 window.MoneyBattleCombat=Object.freeze({
-  audit:()=>({version:'8.3.2',busy:combatBusy(),active:combatActive?{...combatActive,info:combatActive.info?{...combatActive.info}:undefined}:null,
-    retreating:TEAMS.filter(t=>movement[t]&&combatActive?.from!==t),
+  audit:()=>({version:'8.3.4',busy:combatBusy(),active:copyJob(combatActive||lanes[combatStats.last?.from]||lanes.L||lanes.R),
+    activeBySide:{L:copyJob(lanes.L),R:copyJob(lanes.R)},exchange:exchange?{id:exchange.id,phase:exchange.phase}:null,
+    retreating:TEAMS.filter(t=>movement[t]?.dest===0&&!lanes[t]),
     hp:{...S.hp},displayHP:{L:visibleHP('L'),R:visibleHP('R')},pending:{...pendingDamage},
-    ...combatStats,last:combatStats.last?{...combatStats.last,info:combatStats.last.info?{...combatStats.last.info}:undefined}:null,queueDepth:combatQueue.length}),
+    ...combatStats,last:copyJob(combatStats.last),queueDepth:combatQueue.length}),
   visibleHP
 });
 // 必杀终结：只在最后一击启动，素材采用同一段 down.png 的原有分段。
@@ -305,6 +451,6 @@ function missVisual(t,kind){
   Sfx.play('whiff',CHARS[S.chars[t]]);
   fx('tag',p.x,p.y,kind==='wrong'?'MISS':'TIME UP',950);
   // A wrong answer must not override a dash, striking frame or the victim's hurt pose.
-  if(combatActive||movement[t]||combatQueue.length)deferredMiss[t]={token};
+  if(combatActive||exchange||lanes.L||lanes.R||reaction[t]||movement[t]||combatQueue.length)deferredMiss[t]={token};
   else playMissPose(t,token);
 }
