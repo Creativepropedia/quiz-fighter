@@ -543,7 +543,9 @@ function cinematicKO(from, to, job) {
   });
   later(releaseMs+launchMs,()=>{
     trace.phase='landing';trace.landingAt=Date.now();
-    pose(to,'ko',downMs); announce('K.O.','ko'); Sfx.play('ko',a); Sfx.playVoice?.('ko',b);
+    pose(to,'ko',downMs); announce('K.O.','ko'); Sfx.play('ko',a);
+    const koVoiceEnd=Sfx.playVoice?.('ko',b)||0;
+    Sfx.playKOAnnouncer?.(koVoiceEnd,downMs+finalHold);
     if(emitCombatVfx('ko',from,to,point(to,.38),downMs,true))shake(boss?16:11);
   });
   later(retreatAt,()=>{

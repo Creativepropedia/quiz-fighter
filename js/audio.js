@@ -37,6 +37,10 @@ const Sfx = (() => {
   const MENU_TRACKS=['01-neon-bazaar','02-market-rush','03-midnight-circuit'].map(n=>'audio/menu/'+n+'.mp3');
   const UI_FILES=Object.freeze(Object.fromEntries(['click','mode','pick','ready','cancel','shutter','vs-boom','fight-impact'].map(n=>[n,'audio/ui/'+n+'.mp3'])));
   const ANNOUNCER_FILES=Object.fromEntries(['ready','fight','round-one','round-two','final-round','match-point','perfect','double-perfect','p1-wins','p2-wins','you-win','you-lose','draw'].map(n=>[n,'audio/announcer/'+n+'.mp3?v=7.4.1']));
+  ANNOUNCER_FILES.ko='audio/announcer/ko.mp3?v=8.4.2';
+  // Keep the provider's complete MP3; only skip its measured quiet head/tail at playback.
+  const KO_ANNOUNCER_OFFSET=.045,KO_ANNOUNCER_LENGTH=.99;
+  const koCueDuration=b=>b?Math.max(0,Math.min(KO_ANNOUNCER_LENGTH,b.duration-KO_ANNOUNCER_OFFSET)):0;
   let menuIndex=0,musicFamily='',musicEpoch=0;
   const openingAudio={ui:{},announcer:{}};
   const clamp = n => Math.max(0,Math.min(1,Number(n)||0));
@@ -345,7 +349,7 @@ const Sfx = (() => {
   document.addEventListener('visibilitychange',()=>{if(document.hidden)stopEffects();else retryOutcome();syncMusic();});
   window.addEventListener('pagehide',()=>{stopEffects();if(music)music.pause();});
 
-  let openingWarm=null,openingPrime=null;
+  let openingWarm=null,openingPrime=null,koAnnouncement=null;
   // Fetch tiny files without constructing a suspended AudioContext before an actual gesture.
   function primeOpening(){
     if(!openingPrime)openingPrime=(async()=>{
@@ -401,7 +405,7 @@ const Sfx = (() => {
       const f=url(ANNOUNCER_FILES[name]),buffer=decoded.get(f);
       if(!buffer){loadSample(f);return false;}
       // Preserve the original Clifford export. Skip only near-silent lead-in so READY fits its existing 600ms window.
-      const offset=name==='ready'?.17:name==='fight'?.025:name==='draw'?.085:0,duration=name==='ready'?.70:name==='fight'?.85:name==='draw'?Math.min(.89,buffer.duration-offset):buffer.duration;
+      const offset=name==='ready'?.17:name==='fight'?.025:name==='draw'?.085:name==='ko'?KO_ANNOUNCER_OFFSET:0,duration=name==='ready'?.70:name==='fight'?.85:name==='draw'?Math.min(.89,buffer.duration-offset):name==='ko'?koCueDuration(buffer):buffer.duration;
       const node=playBuffer(buffer,.94,voiceBus,delay,'announcer',outcome,duration,offset);
       if(!node)return false;
       if(track){const endTime=ctx.currentTime+delay+Math.min(buffer.duration-offset,duration);track.status='scheduled';track.duration=duration;
@@ -524,9 +528,27 @@ const Sfx = (() => {
       const seconds=chars.reduce((sum,c)=>sum+(VOICE_MASTER[packId(c)]?.intro.seconds||0),0);
       return seconds?Math.ceil((seconds+.30)*1000):0;
     },
-    resetRound(){cancelOutcome();stopEffects();resetDuck();},
+    resetRound(){cancelOutcome();stopEffects();resetDuck();koAnnouncement=null;
+      if(interacted&&!decoded.has(url(ANNOUNCER_FILES.ko)))loadSample(url(ANNOUNCER_FILES.ko),true,{priority:4});},
     playUI,playHomeUI,playAnnouncer,warmOpening,primeOpening,
-    openingAudit:()=>({version:'7.4.1',context:ctx?.state||'not-started',musicFamily,menuTrack:MENU_TRACKS[menuIndex],musicPlaying:!!music&&!music.paused,ui:{...openingAudio.ui},announcer:{...openingAudio.announcer},filesReady:[...Object.values(UI_FILES),...Object.values(ANNOUNCER_FILES)].filter(f=>decoded.has(url(f))).length,totalFiles:Object.keys(UI_FILES).length+Object.keys(ANNOUNCER_FILES).length}),
+    playKOAnnouncer(voiceEnd=0, windowMs=1700) {
+      // One announcement per round. Schedule on the voice bus; reset/mute/pause
+      // cancels it in exactly the same way as the existing announcer.
+      if(koAnnouncement||scene!=='fight')return false;
+      const b=decoded.get(url(ANNOUNCER_FILES.ko));
+      const duration=koCueDuration(b);
+      const available=Math.max(0,windowMs/1000-.12-duration);
+      // Let the original victim grunt lead when there is room; never overrun result audio.
+      const delay=Math.max(0,Math.min((Number(voiceEnd)||0)+.045,.85,available));
+      const track=koAnnouncement={name:'ko',status:'skipped',delay,at:Date.now(),windowMs};
+      if(!playAnnouncer('ko',delay,false,track)){
+        track.status=muted||!voiceVolume?'muted':document.hidden||paused?'inactive':!b?'not-ready':'blocked';
+        return false;
+      }
+      return true;
+    },
+    koAnnouncerAudit:()=>({version:'8.4.2',ready:decoded.has(url(ANNOUNCER_FILES.ko)),plays:openingAudio.announcer.ko||0,last:koAnnouncement?{...koAnnouncement}:null}),
+    openingAudit:()=>({version:'8.4.2',context:ctx?.state||'not-started',musicFamily,menuTrack:MENU_TRACKS[menuIndex],musicPlaying:!!music&&!music.paused,ui:{...openingAudio.ui},announcer:{...openingAudio.announcer},filesReady:[...Object.values(UI_FILES),...Object.values(ANNOUNCER_FILES)].filter(f=>decoded.has(url(f))).length,totalFiles:Object.keys(UI_FILES).length+Object.keys(ANNOUNCER_FILES).length}),
     muted:()=>muted,
     volumes:()=>({bgm:bgmVolume,sfx:sfxVolume,voice:voiceVolume,muted}),
     setVolume(kind,value) {
