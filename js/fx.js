@@ -59,6 +59,7 @@ function announce(content, cls) { fx('announce ' + (cls || ''), null, null, cont
 function clearEffects(keepCombat=false) {
   if(!keepCombat) resetCombatTimeline();
   stage().classList.remove('mb72-hitstop');
+  stopFinisherFlight();
   for(const anim of finisherStripAnims.splice(0))try{anim.cancel()}catch(_){}
   if(finisherTrace.last && !['completed','cancelled'].includes(finisherTrace.last.phase))finisherTrace.last.phase='cancelled';
   clearCombatVfx();
@@ -70,7 +71,22 @@ function clearEffects(keepCombat=false) {
 }
 const DASH_MS = 170;
 // Cosmetic timeline only: no network messages, HP, answer clocks or result rules.
-const FINISHER = Object.freeze({finalHold:260, retreat:250, poseHold:65, flightScale:1.55, fallScale:1.45, recoveryRate:1.65});
+// V8.4.4: longer airborne arc, faster grounded settling. No new per-frame work.
+const FINISHER = Object.freeze({finalHold:260, retreat:250, poseHold:65, flightScale:2.03, fallScale:1.08, recoveryRate:1.65,bannerMs:1100});
+// Measured from the unchanged 12 seven-cell down.png sheets. Conservative alpha
+// envelope [left, right, highest airborne pixel] in source-cell coordinates.
+// It lets narrow phones use transparent padding without shrinking any character.
+// Custom/unknown sheets use the full action box instead.
+const FINISHER_BOUNDS=Object.freeze({
+ 'ah-chye':[.004,.768,.077], 'boss-lim':[.013,.831,.247],
+ 'boxing-kangaroo':[.007,.899,.184], 'budget-queen':[.006,.902,.199],
+ 'greedy-bear':[.007,.847,.324], 'money-god':[.010,.877,.252],
+ 'mr-million':[.012,.832,.223], 'mr-worker':[.006,.832,.270],
+ 'penny':[.007,.840,.056], 'rich-auntie':[.006,.842,.226],
+ 'scam-buster':[.014,.861,.086], 'startup-kid':[.014,.826,.178]
+});
+let finisherFlightCleanup=null;
+function stopFinisherFlight(){if(finisherFlightCleanup){finisherFlightCleanup();finisherFlightCleanup=null;}}
 // Original release frames, normalized contact position, wind-up playback rate, impact hold.
 // The role profiles change presentation only, not damage or KO eligibility.
 const SPECIAL_CONTACT=Object.freeze({
@@ -84,7 +100,7 @@ const SPECIAL_CONTACT=Object.freeze({
 const finisherTrace = {starts:0,completions:0,last:null};
 const finisherStripAnims=[];
 window.MoneyBattleFinisher = Object.freeze({
-  audit:()=>({version:'8.4.3',starts:finisherTrace.starts,completions:finisherTrace.completions,
+  audit:()=>({version:'8.4.4',starts:finisherTrace.starts,completions:finisherTrace.completions,
     ...finisherTrace.last,hitStopActive:stage().classList.contains('mb72-hitstop')})
 });
 // V8.4.0: retain V8.3.4 independent lanes; add tightly bounded local impact choreography.
@@ -494,40 +510,92 @@ window.MoneyBattleCombat=Object.freeze({
     ...combatStats,last:copyJob(combatStats.last),queueDepth:combatQueue.length}),
   visibleHP
 });
-// V8.4.3: an impact-led finish, not frame-by-frame artificial waiting.
- // All sprite strips and VFX remain unchanged. One compositor-only flight animation
- // provides continuous motion between the original hand-drawn frames.
-function finishFlight(to,dir,launchMs,downMs,rm,hitStop){
-  if(rm)return {distance:0,lift:0,motion:null};
-  const f=fighter(to),r=f.getBoundingClientRect(),st=stage().getBoundingClientRect();
-  const layer=f.querySelector('.act.on'),art=layer?.getBoundingClientRect()||r;
-  // Include the widest visible strip bounds and leave a small stage margin.
-  const space=dir>0?st.right-Math.max(art.right,r.right):Math.min(art.left,r.left)-st.left;
-  const distance=Math.max(0,Math.min(space-3,r.width*.22,st.width*.045));
-  const lift=Math.max(0,Math.min(st.height*.033,r.height*.065,12));
-  // Percent transforms retain the original sprite proportions and adapt to resize.
-  const x=dir*distance/Math.max(1,r.width)*100,y=lift/Math.max(1,r.height)*100;
+// Replace only the KO camera's repeated reversals with one short damped impulse.
+function finisherShake(px,dir){
+  if(reducedCombatMotion())return;
+  const st=stage(),r=st.getBoundingClientRect();
+  const cap=Math.min(px,Math.max(3,Math.min(14,r.width*.018,r.height*.035)));
+  const tx=(x,y)=>'translate('+x*cap+'px,'+y*cap+'px)';
+  st.animate([{transform:tx(0,0),offset:0,easing:'ease-out'},
+    {transform:tx(-dir,-.30),offset:.11,easing:'ease-out'},
+    {transform:tx(dir*.28,.12),offset:.42,easing:'ease-out'},
+    {transform:'none',offset:1}],{duration:230});
+}
+// V8.4.4: one native transform trajectory with impulse, float, weighted fall
+// and short friction stop. The source frames are NOT interpolated, warped or
+// regenerated. Only the accepted KO uses this path.
+function prepareFinisherFlight(to,dir,launchMs,downMs,rm,hitStop,weight,trace){
+  if(rm)return ()=>({distance:0,lift:0,motion:null});
+  const f=fighter(to),arena=stage(),victim=CHARS[S.chars[to]],layer=f.querySelector('.act.on');
+  const la=victim.sprite?.actions?.[victim.sprite?.poses?.launch],kd=victim.sprite?.actions?.[victim.sprite?.poses?.ko];
+  const envelope=la?.file==='down.png'&&kd?.file===la.file&&la.frames===7&&kd.frames===7&&
+    (la.from||0)===0&&la.count===4&&kd.from===4&&kd.count===3?FINISHER_BOUNDS[victim.id]:null;
+  const [lo,hi,top]=envelope||[0,1,0],flipped=f.querySelector('.sprw')?.classList.contains('flip');
   const total=launchMs+downMs,land=launchMs/total;
-  const tx=(a,b)=>'translate('+x*a+'%,'+(-y*b)+'%)';
-  const motion=f.animate([
-    {transform:tx(0,0),offset:0,easing:'cubic-bezier(.22,.55,.36,1)'},
-    {transform:tx(.48,.72),offset:land*.27,easing:'ease-in-out'},
-    {transform:tx(.79,1),offset:land*.55,easing:'ease-in'},
-    {transform:tx(.94,0),offset:land,easing:'ease-out'},
-    {transform:tx(1,0),offset:1}
-  ],{duration:total,delay:hitStop,fill:'both'});
-  // Persist the grounded endpoint until the existing reset clears it.
-  // The transform affects position only, never dimensions or sprite resolution.
-  motion.onfinish=()=>{if(!f.isConnected||!['launch','ko'].includes(f.dataset.pose))return;
-    f.style.transform=tx(1,0);motion.cancel();};
-  return {distance:dir*distance,lift,motion};
+  let motion=null,finished=false,geometry=null,baseSize=null;
+  function fit(dx=0,dy=0){
+    const r=f.getBoundingClientRect(),st=arena.getBoundingClientRect(),art=layer?.getBoundingClientRect()||r;
+    // Remove the current translation on a viewport resize, not the sprite's intrinsic
+    // offsets. Existing stage shake moves both rectangles equally.
+    const left=art.left-dx+art.width*(flipped?1-hi:lo),
+      right=art.left-dx+art.width*(flipped?1-lo:hi),
+      highest=art.top-dy+art.height*top;
+    const edge=Math.max(4,Math.min(10,st.width*.014,st.height*.026));
+    const space=dir>0?st.right-right:left-st.left;
+    const headroom=highest-st.top-edge;
+    const distance=Math.max(0,Math.min(space-edge,r.width*.95*weight,st.width*.17));
+    const lift=Math.max(0,Math.min(headroom,r.height*.32*weight,st.height*.15));
+    baseSize=[st.width,st.height,r.width,r.height];
+    return {distance:dir*distance,lift,x:dir*distance/Math.max(1,r.width)*100,y:lift/Math.max(1,r.height)*100};
+  }
+  const tx=(a,b)=>'translate('+geometry.x*a+'%,'+(-geometry.y*b)+'%)';
+  function keys(){
+    const k=(x,y,o,easing)=>({transform:tx(x,y),offset:o,easing});
+    return [
+      k(0,0,0,'cubic-bezier(.14,.64,.28,1)'),
+      k(.43,.70,land*.19,'cubic-bezier(.22,.50,.45,1)'),
+      k(.73,1,land*.46,'linear'),
+      k(.86,.78,land*.73,'cubic-bezier(.55,.02,.88,.42)'),
+      k(.94,0,land,'cubic-bezier(.08,.7,.22,1)'),
+      k(1,0,land+(1-land)*.62,'linear'),
+      k(1,0,1,'linear')
+    ];
+  }
+  function publish(){trace.distance=geometry.distance;trace.lift=geometry.lift;trace.safeEnvelope=!!envelope;}
+  geometry=fit();publish();
+  const done=()=>{
+    if(!f.isConnected||!['launch','ko'].includes(f.dataset.pose))return;
+    finished=true;f.style.transform=tx(1,0);motion.cancel();
+  };
+  // Active KO / held pose only. A real viewport rotation/resize refits the SAME
+  // animation at its current time; no polling and no second animation.
+  function refit(){
+    if(!f.isConnected||!['launch','ko'].includes(f.dataset.pose))return;
+    const st=arena.getBoundingClientRect(),r=f.getBoundingClientRect();
+    if([st.width,st.height,r.width,r.height].every((v,i)=>Math.abs(v-baseSize[i])<.5))return;
+    const t=getComputedStyle(f).transform,m=t==='none'?null:new DOMMatrixReadOnly(t);
+    geometry=fit(m?.m41||0,m?.m42||0);publish();
+    if(finished)f.style.transform=tx(1,0);
+    else try{motion.effect.setKeyframes(keys());}catch(_){}
+  }
+  return epoch=>{
+    // All geometry has already been measured before writing HP/HUD/VFX. The
+    // three native animations start on the same origin, with no late reflow.
+    motion=f.animate(keys(),{duration:total,delay:hitStop,fill:'both'});
+    if(Number.isFinite(epoch))motion.startTime=epoch;
+    motion.onfinish=done;
+    window.addEventListener('resize',refit,{passive:true});
+    finisherFlightCleanup=()=>{window.removeEventListener('resize',refit);motion.onfinish=null;motion.cancel();};
+    return {distance:geometry.distance,lift:geometry.lift,motion};
+  };
 }
 // Native, pre-scheduled discrete frames; the compositor advances the
 // unchanged pixel cells while the foreground VFX draws. JS never interpolates pixels.
-function finishStrip(strip,n,frames,total){
+function finishStrip(strip,n,frames,total,epoch){
   if(!strip||!n||!total)return null;
   const keys=frames.map(([frame,t])=>({transform:'translateX('+(-frame/n*100)+'%)',offset:Math.max(0,Math.min(1,t/total)),easing:'steps(1,end)'}));
   const anim=strip.animate(keys,{duration:total,fill:'forwards'});
+  if(Number.isFinite(epoch))anim.startTime=epoch;
   finisherStripAnims.push(anim);return anim;
 }
 function cinematicKO(from, to, job) {
@@ -537,14 +605,17 @@ function cinematicKO(from, to, job) {
   // Derive the slow-motion cadence from the native sheet timings, not a blanket 4x.
   // The normal launch/ko duration resolver includes a legacy 2x presentation factor.
   const launchNative=(Sprite.duration(b,'launch')||1120)/2,downNative=(Sprite.duration(b,'ko')||800)/2;
-  const launchMs=Math.round(limit(launchNative*(rm?1:FINISHER.flightScale),460,980));
+  // Deterministic profile across host, guest and teacher, independent of viewport.
+  // Heavy attacks transfer slightly more momentum; heavy victims move slightly less.
+  const momentum=limit((WEIGHT[a.id]?.[0]||1)/(WEIGHT[b.id]?.[1]||1),.88,1.16);
+  const launchMs=Math.round(limit(launchNative*(rm?1:FINISHER.flightScale)*(rm?1:1+(momentum-1)*.28),460,1260));
   const downMs=Math.round(limit(downNative*(rm?1:FINISHER.fallScale),330,700));
   const frames=a.sprite?.actions?.[a.sprite?.poses?.special]?.frames||10;
   const [frame,reach,height,rate,stop]=SPECIAL_CONTACT[a.id]||[7,.88,.45,2.6,160];
   job.info={frame:Math.min(frame,frames),frames,reach,height,ms:specialMs};
   const contactTime=strikeTime(job), windupMs=Math.round(contactTime/rate);
   // Brief punchy hit-stop, then genuinely moving slow motion. No long frozen hold.
-  const hitStop=rm?40:Math.round(limit(stop*.58,75,125));
+  const hitStop=rm?40:Math.round(limit(stop*.43,62,100));
   const finalHold=FINISHER.finalHold+(boss?65:0), retreatMs=FINISHER.retreat;
   const impactMs=DASH_MS+windupMs, releaseMs=impactMs+hitStop;
   const remainingNative=specialMs-contactTime,remainingMs=Math.ceil(remainingNative/FINISHER.recoveryRate);
@@ -561,11 +632,11 @@ function cinematicKO(from, to, job) {
   const trace=finisherTrace.last={phase:'approach',from,to,attacker:a.id,victim:b.id,boss,started,totalMs,
     contactFrame:job.info.frame,frames,contactTime,windupMs,windupRate:rate,hitStopMs:hitStop,
     specialMs,launchMs,downMs,holdMs:finalHold,impactMs,remainingMs,specialFxMs,koFxMs,
-    expectedAnnounceMs:impactMs,landingMs,motion:'compositor-flight',distance:0,lift:0};
+    expectedAnnounceMs:impactMs,landingMs,motion:'compositor-speed-ramp',distance:0,lift:0,momentum,addedMotionLoops:0,bannerMs:FINISHER.bannerMs};
   // Prepare the existing pixel HUD once during approach. Hidden until the hit;
   // no additional bitmap and no synchronous text rasterization at contact.
   const koBanner=document.createElement('div');
-  koBanner.className='fx announce ko mb843-ko';koBanner.textContent='K.O.';
+  koBanner.className='fx announce ko mb844-ko';koBanner.textContent='K.O.';
   koBanner.style.visibility='hidden';koBanner.style.animation='none';
   stage().appendChild(koBanner);
   pose(from,'dash');
@@ -583,10 +654,15 @@ function cinematicKO(from, to, job) {
     const anim=strikeAnimation(job);if(anim){anim.pause();anim.playbackRate=1;anim.currentTime=contactTime;}
     pose(to,'launch',launchMs);stage().classList.add('mb72-hitstop');
     const victimAnim=fb.querySelector('.act.on .sprs')?.getAnimations()[0];if(victimAnim){victimAnim.pause();victimAnim.currentTime=0;}
-    trace.impactAt=Date.now();registerContact(job);
+    // Measure the already-visible launch art once, BEFORE changing HP, pixel HUD,
+    // audio and VFX. The motion track won't need a synchronous layout read later.
+    const startFlight=prepareFinisherFlight(to,dir,launchMs,downMs,rm,hitStop,momentum,trace);
+    const epoch=Number.isFinite(document.timeline?.currentTime)?Math.max(document.timeline.currentTime,performance.now()):undefined;
+    trace.impactAt=Date.now();trace.animationStart=trace.impactAt;trace.releaseAt=trace.impactAt+hitStop;
+    registerContact(job);
     Sfx.play('special',a);Sfx.play('hit',b,{level:.38});
     // Same callback as visible HP=0; a single announcement with no audio wait.
-    koBanner.style.visibility='';koBanner.style.animation='';later(1700,()=>koBanner.remove());
+    koBanner.style.visibility='';koBanner.style.animation='';later(FINISHER.bannerMs,()=>koBanner.remove());
     trace.announceAt=Date.now();Sfx.playKOAnnouncer?.(0,totalMs-impactMs);
 
     // Bake the hit-stop and speed change into native keyframes BEFORE the
@@ -597,7 +673,7 @@ function cinematicKO(from, to, job) {
       attackKeys.push([k,Math.min(attackTotal,hitStop+(k+.0-(job.info.frame-.5))*specialMs/frames/FINISHER.recoveryRate)]);
     }
     attackKeys.push([frames-1,attackTotal]);
-    const attackMotion=finishStrip(attackStrip,frames,attackKeys,attackTotal);
+    const attackMotion=finishStrip(attackStrip,frames,attackKeys,attackTotal,epoch);
     const launchData=b.sprite?.actions?.[b.sprite?.poses?.launch],koData=b.sprite?.actions?.[b.sprite?.poses?.ko];
     const sameStrip=launchData&&koData&&launchData.file===koData.file&&launchData.frames===koData.frames&&
       (launchData.from||0)+(launchData.count||launchData.frames)===(koData.from||0);
@@ -605,29 +681,33 @@ function cinematicKO(from, to, job) {
     if(sameStrip){
       const n=launchData.frames,first=launchData.from||0,count=launchData.count||n,downCount=koData.count||n;
       const downTotal=hitStop+launchMs+downMs,keys=[[first,0]];
-      for(let k=1;k<count;k++)keys.push([first+k,hitStop+launchMs*k/count]);
-      for(let k=0;k<downCount;k++)keys.push([(koData.from||0)+k,hitStop+launchMs+downMs*k/downCount]);
+      // Recoil -> lift -> longest airborne cell -> descending cell -> ground.
+      // The current 4+3 standard uses the approved B timing; other counts remain valid.
+      const airborneCue=count===4?[0,.12,.36,.74]:null;
+      const groundCue=downCount===3?[0,.23,.53]:null;
+      for(let k=1;k<count;k++)keys.push([first+k,hitStop+launchMs*(rm||!airborneCue?k/count:airborneCue[k])]);
+      for(let k=0;k<downCount;k++)keys.push([(koData.from||0)+k,hitStop+launchMs+downMs*(rm||!groundCue?k/downCount:groundCue[k])]);
       keys.push([(koData.from||0)+downCount-1,downTotal]);
-      downMotion=finishStrip(victimStrip,n,keys,downTotal);
+      downMotion=finishStrip(victimStrip,n,keys,downTotal,epoch);
     }else{
       // Future custom split assets retain the old two-pose fallback.
       if(victimAnim){victimAnim.currentTime=-hitStop;victimAnim.play();}
     }
     stage().classList.remove('mb72-hitstop');
-    const flight=finishFlight(to,dir,launchMs,downMs,rm,hitStop);trace.distance=flight.distance;trace.lift=flight.lift;
-    trace.animationStart=Date.now();trace.releaseAt=trace.animationStart+hitStop;
+    const flight=startFlight(epoch);trace.distance=flight.distance;trace.lift=flight.lift;
     trace.phase='impact-hold';
     S.koUntil=trace.animationStart+totalMs-impactMs;
-    later(hitStop,()=>{trace.phase='slow-flight';trace.releaseCallbackAt=Date.now();});
-    later(hitStop+launchMs,()=>{
+    const at=(ms,fn)=>later(Math.max(0,trace.animationStart+ms-Date.now()),fn);
+    at(hitStop,()=>{trace.phase='slow-flight';trace.releaseCallbackAt=Date.now();});
+    at(hitStop+launchMs,()=>{
       trace.phase='landing';trace.landingAt=Date.now();
       // The original seven-frame strip already reached cell 5. Avoid swapping
       // DOM layers mid-flight, and let it continue all the way to its last cell.
       if(downMotion)fb.dataset.pose='ko';else pose(to,'ko',downMs);
       Sfx.play('ko',a);Sfx.playVoice?.('ko',b);
-      if(emitCombatVfx('ko',from,to,point(to,.38),koFxMs,true))shake(boss?16:11);
+      if(emitCombatVfx('ko',from,to,point(to,.38),koFxMs,true))finisherShake(boss?16:11,dir);
     });
-    later(retreatAt-impactMs,()=>{
+    at(retreatAt-impactMs,()=>{
       const current=offsetX(from);fa.getAnimations().forEach(x=>x.cancel());setOffset(from,0);
       fa.animate([{transform:'translateX('+current+'px)'},{transform:'translateX(0)'}],{duration:retreatMs,easing:'ease-out'});
       if(attackMotion){attackMotion.cancel();const i=finisherStripAnims.indexOf(attackMotion);if(i>=0)finisherStripAnims.splice(i,1);}
@@ -644,12 +724,12 @@ function cinematicKO(from, to, job) {
       });
     };
     if(downMotion)downMotion.finished.then(showHold,()=>{});
-    else later(hitStop+launchMs+downMs,showHold);
+    else at(hitStop+launchMs+downMs,showHold);
 
     const enhanced=emitCombatVfx('special',from,to,p,specialFxMs,true);
     if(!enhanced)fx('spark big',p.contactX,p.contactY,'',520);
     jobNumber(job,{...p,x:p.contactX},dir);jobCombo(job);
-    shake(enhanced?(boss?22:17):13);
+    finisherShake(enhanced?(boss?22:17):13,dir);
   }
 }
 function playMissPose(t,token){

@@ -3,23 +3,24 @@
   animation-play-state: paused !important;
 }
 
-/* V8.4.3: same pixel KO artwork, smooth continuous entrance (not 17 snapped steps).
-   The stage, original HUD sizes, artwork and all other announcements are unchanged. */
-#scr-fight #stage .fx.announce.ko.mb843-ko,
-.mb-hud-ready #game #scr-fight #stage .fx.announce.ko.mb843-ko.mbhud-image {
-  top:34%; /* reveal above the contact and falling fighter */
-  animation: mb843-ko-reveal 1.7s cubic-bezier(.18,.75,.24,1) both;
+/* V8.4.4: keep the original HUD's fitted bitmap size. Only a momentary
+   1.08x impact, then normal scale. Fade upwards before the flight apex so
+   the existing special art and knocked-back sprite stay visible. */
+#scr-fight #stage .fx.announce.ko.mb844-ko,
+.mb-hud-ready #game #scr-fight #stage .fx.announce.ko.mb844-ko.mbhud-image {
+  top:34%;
+  animation:mb844-ko-reveal 1.1s cubic-bezier(.18,.75,.24,1) both;
 }
-@keyframes mb843-ko-reveal {
-  0% {transform:translate(-50%,-50%) scale(1.12);opacity:.25}
-  9% {transform:translate(-50%,-50%) scale(1);opacity:1}
-  76% {transform:translate(-50%,-50%) scale(1);opacity:1}
-  100% {transform:translate(-50%,-50%) scale(1.025);opacity:0}
+@keyframes mb844-ko-reveal {
+  0% {transform:translate(-50%,-50%) scale(1.08);opacity:.35}
+  9%,26% {transform:translate(-50%,-50%) scale(1);opacity:1}
+  62% {transform:translate(-50%,-65%) scale(.90);opacity:.12}
+  100% {transform:translate(-50%,-70%) scale(.88);opacity:0}
 }
 @media(prefers-reduced-motion:reduce){
-  #scr-fight #stage .fx.announce.ko.mb843-ko,
-  .mb-hud-ready #game #scr-fight #stage .fx.announce.ko.mb843-ko.mbhud-image {
-    animation: mb843-ko-still 1.7s linear both;
+  #scr-fight #stage .fx.announce.ko.mb844-ko,
+  .mb-hud-ready #game #scr-fight #stage .fx.announce.ko.mb844-ko.mbhud-image {
+    animation:mb844-ko-still 1.1s linear both;
   }
-  @keyframes mb843-ko-still {0%,80%{opacity:1}100%{opacity:0}}
+  @keyframes mb844-ko-still {0%,35%{opacity:1}100%{opacity:0}}
 }
