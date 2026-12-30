@@ -91,11 +91,11 @@ function stopFinisherFlight(){if(finisherFlightCleanup){finisherFlightCleanup();
 // The role profiles change presentation only, not damage or KO eligibility.
 const SPECIAL_CONTACT=Object.freeze({
  'ah-chye':[7,.86,.46,2.6,150], 'boss-lim':[7,.94,.46,2.5,180],
- 'boxing-kangaroo':[7,.68,.17,2.8,155], 'budget-queen':[8,.97,.43,2.8,155],
+ 'boxing-kangaroo':[7,.64,.20,2.8,155], 'budget-queen':[8,.93,.54,2.8,155],
  'greedy-bear':[8,.91,.86,2.5,190], 'money-god':[8,.91,.83,2.4,220],
- 'mr-million':[8,.97,.46,2.4,230], 'mr-worker':[9,.72,.15,3.0,155],
- 'penny':[8,.96,.44,2.8,145], 'rich-auntie':[7,.88,.53,2.6,165],
- 'scam-buster':[7,.90,.38,2.6,165], 'startup-kid':[8,.83,.22,2.8,155]
+ 'mr-million':[8,.97,.46,2.4,230], 'mr-worker':[9,.685,.158,3.0,155],
+ 'penny':[8,.93,.50,2.8,145], 'rich-auntie':[7,.85,.53,2.6,165],
+ 'scam-buster':[7,.90,.38,2.6,165], 'startup-kid':[8,.774,.256,2.8,155]
 });
 const finisherTrace = {starts:0,completions:0,last:null};
 const finisherStripAnims=[];
@@ -235,15 +235,20 @@ function contactInfo(job){
 }
 function strikeBox(job){
   const f=fighter(job.from),p=f.getBoundingClientRect(),layer=f.querySelector('.act[data-p~="'+job.action+'"]');
-  if(!layer)return {width:p.width,height:p.height,top:p.top,left:p.left};
+  if(!layer)return {width:p.width,height:p.height,top:p.top,left:p.left,actorCenter:p.left+p.width*.5};
   // Measure this existing strip even when hidden; no canvas or new image decoding.
   const hidden=!layer.classList.contains('on');
   if(hidden){layer.style.visibility='hidden';layer.style.display='block';}
   const r=layer.getBoundingClientRect();
   if(hidden){layer.style.display='';layer.style.visibility='';}
-  return {width:r.width||p.width,height:r.height||p.height,top:r.height?r.top:p.top,left:r.width?r.left:p.left};
+  return {width:r.width||p.width,height:r.height||p.height,top:r.height?r.top:p.top,left:r.width?r.left:p.left,actorCenter:p.left+p.width*.5};
 }
-function gapFor(job,b){const box=strikeBox(job);return Math.max(b.w*.27,box.width*(job.info.reach-.5)+b.w*.18);}
+function gapFor(job,b){
+  const box=strikeBox(job),dir=job.from==='L'?1:-1;
+  const tip=box.left+box.width*(dir>0?job.info.reach:1-job.info.reach);
+  const reach=dir*(tip-box.actorCenter);
+  return Math.max(b.w*.27,reach+b.w*.18);
+}
 function singleGeometry(job,planned=false){
   const bounds=stage().getBoundingClientRect(),a=homePoint(job.from,.5,bounds),b=point(job.to,.5,bounds),dir=job.from==='L'?1:-1;
   // Predict the end of a short recoil/retreat instead of chasing an obsolete coordinate.
@@ -349,7 +354,9 @@ function hitPoint(job){
   // of their body, not the tip protruding through it. Mirror the exact same calibration for P2.
   const near=b.x-dir*b.w*.30,inside=b.x+dir*b.w*.06;
   b.contactX=limit(tipX,Math.min(near,inside),Math.max(near,inside));
-  b.contactY=limit(tipY,b.y-b.h*.25,b.y+b.h*.35);
+  // Ground attacks deliberately strike the floor-level energy, not the chest.
+  const ground=job.action==='special'&&['greedy-bear','money-god'].includes(CHARS[S.chars[job.from]].id);
+  b.contactY=limit(tipY,b.y-b.h*.25,ground?b.ground-2:b.y+b.h*.35);
   b.contactX=limit(b.contactX,2,Math.max(2,bounds.width-2));b.contactY=limit(b.contactY,2,Math.max(2,bounds.height-2));
   b.tipX=tipX;b.tipY=tipY;b.y=b.contactY;
   return b;
@@ -502,7 +509,7 @@ function forceCombatKO(from,to){
 }
 const copyJob=j=>j?{...j,task:undefined,info:j.info?{...j.info}:undefined}:null;
 window.MoneyBattleCombat=Object.freeze({
-  audit:()=>({version:'8.4.1',busy:combatBusy(),active:copyJob(combatActive||lanes[combatStats.last?.from]||lanes.L||lanes.R),
+  audit:()=>({version:'8.4.1',refinementVersion:'8.5.0',busy:combatBusy(),active:copyJob(combatActive||lanes[combatStats.last?.from]||lanes.L||lanes.R),
     activeBySide:{L:copyJob(lanes.L),R:copyJob(lanes.R)},exchange:exchange?{id:exchange.id,phase:exchange.phase}:null,
     retreating:TEAMS.filter(t=>movement[t]?.kind==='retreat'&&!lanes[t]),
     recoiling:TEAMS.filter(t=>movement[t]?.kind==='recoil'),holding:TEAMS.filter(t=>impactHolds[t]),

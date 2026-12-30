@@ -64,8 +64,13 @@
     const n=a.frames||6,fw=img.naturalWidth/n,fh=img.naturalHeight;
     const k=((ch.sprite.scale||BASE)/BASE);
     const el=doc.createElement('div');el.className='mbm-ch '+side;
-    const hpx=Math.min(380,innerHeight*.46)*k;
-    el.style.cssText=`--mbm-n:${n};--mbm-s:${Math.max(1,n-1)};--mbm-h:${hpx}px;--mbm-w:${hpx*fw/fh}px;--mbm-dur:${(a.dur||.85)}s;background-image:url("characters/${ch.id}/${a.file}")`;
+    const g=typeof Sprite!=='undefined'?Sprite.geometry?.(ch,a):null;
+    const exact=g&&g.w===fw&&g.h===fh;
+    const target='min(275px,35vh)';
+    const hpx=exact?'calc('+target+' * '+fh/g.ref+')':Math.min(380,innerHeight*.46)*k+'px';
+    const wpx=exact?'calc('+target+' * '+fw/g.ref+')':Math.min(380,innerHeight*.46)*k*fw/fh+'px';
+    el.style.cssText=`--mbm-n:${n};--mbm-s:${Math.max(1,n-1)};--mbm-h:${hpx};--mbm-w:${wpx};--mbm-dur:${(a.dur||.85)}s;background-image:url("characters/${ch.id}/${a.file}")`;
+    if(exact){el.style.bottom='calc(var(--mbm-floor) - 9px - '+target+' * '+(fh-g.floor)/g.ref+')';el.dataset.mb85Role=ch.id;}
     bg.appendChild(el);res();
    };
    img.onerror=()=>res();

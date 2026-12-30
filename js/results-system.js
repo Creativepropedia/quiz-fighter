@@ -74,7 +74,7 @@
    const a=c.sprite?.actions?.[pose],m=r.actions[pose];
    if(!a||a.file!==m.file||a.frames!==m.frames||(a.from||0)!==(m.from||0)||(a.count||a.frames)!==(m.count||m.frames))return null;
   }
-  return {...r,zh:c.zh,en:c.en};
+  return {...r,zh:c.zh,en:c.en,geometry:Object.fromEntries(['win','ko','whiff'].map(p=>[p,typeof Sprite!=='undefined'?Sprite.geometry?.(c,c.sprite.actions[p]):null]))};
  }
  function prepare(){
   const g=getGame(),S=g?.S,d=data();

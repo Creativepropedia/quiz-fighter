@@ -7,6 +7,24 @@
  if(!screen || !main || typeof renderSelect!=='function')return;
  const legacy=renderSelect, text=(n,v)=>{if(n&&n.textContent!==String(v))n.textContent=v};
  const side=['L','R'];let tabs=null, active='L', mode=null, previous={}, fault=null, mounted=false, sparkCount=0, swaps=0;
+ // Shared fit against the entire roster; only a preview-box resize runs this.
+ const selectionEnvelope={up:1.255903,half:0.609862};
+ let previewObserver=null,previewHeight=0,previewWatching=false,lastFitKey="";
+ function fitPreview(){
+  if(!screen.classList.contains('mb82')||S.screen!=='select')return;
+  const boxes=side.map(t=>document.querySelector('#sel-'+t+' .pv').getBoundingClientRect());
+  if(boxes.some(b=>b.width<1||b.height<1))return;
+  const h=Math.max(1,Math.floor(Math.min(...boxes.map(b=>Math.min((b.height-2)/selectionEnvelope.up,(b.width-6)/(2*selectionEnvelope.half))))));
+  if(h!==previewHeight){previewHeight=h;main.style.setProperty('--mb85-select-h',h+'px')}
+ }
+ function watchPreview(){
+  if(previewWatching)return;previewWatching=true;
+  addEventListener('resize',fitPreview,{passive:true});
+  if(typeof ResizeObserver==='function'){
+   previewObserver=new ResizeObserver(fitPreview);
+   for(const t of side)previewObserver.observe(document.querySelector('#sel-'+t+' .pv'));
+  }
+ }
  const cssReady=()=>getComputedStyle(screen).getPropertyValue('--mb82-css').trim()==='1';
  function setActive(t){
   active=t;main.dataset.mb82Active=t;
@@ -69,11 +87,15 @@
    }
    previous[t]=p?{c:p.c,ready:!!p.ready}:null;
   }
-  screen.classList.add('mb82');mounted=true;
+  screen.classList.add('mb82');mounted=true;watchPreview();
+  // The existing selection changes can resize the preview row immediately.
+  // Fit on an actual layout-key change, not on the render/heartbeat cadence.
+  const fitKey=[mode,active,S.lang,...side.map(t=>picks[t]?picks[t].c+':'+!!picks[t].ready:'waiting')].join('|');
+  if(fitKey!==lastFitKey){lastFitKey=fitKey;fitPreview()}
   if(!g.SelectUI)g.SelectUI=api;
  }
  function fallback(e){fault=String(e?.message||e);screen.classList.remove('mb82');console.warn('[Money Battle V8.2] legacy select kept:',fault)}
- const api=Object.freeze({version:VERSION,audit:()=>({version:VERSION,mounted,mode,active,roster:window.__game?.CHARS?.length||0,sameCharacter:!!document.querySelector('#sel-R.alt'),activeIdleLayers:main.querySelectorAll('.pv .act.on').length,inactivePreviewLayers:main.querySelectorAll('.pv .act:not(.on)').length,swaps,sparkCount,fault})});
+ const api=Object.freeze({version:VERSION,audit:()=>({version:VERSION,sizingVersion:'8.5.0',previewHeight,mounted,mode,active,roster:window.__game?.CHARS?.length||0,sameCharacter:!!document.querySelector('#sel-R.alt'),activeIdleLayers:main.querySelectorAll('.pv .act.on').length,inactivePreviewLayers:main.querySelectorAll('.pv .act:not(.on)').length,swaps,sparkCount,fault})});
  // Preserve the exact legacy renderer and action ordering. Optional cosmetics
  // run after it, synchronously, without a timer, network request or gate.
  renderSelect=function(){const result=legacy.apply(this,arguments);if(!fault)try{sync()}catch(e){fallback(e)}return result};

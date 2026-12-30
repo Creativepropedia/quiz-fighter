@@ -10,3 +10,18 @@
 .m-once .sprs{animation:seq var(--dur) steps(var(--cnt),jump-none) forwards}
 .m-pingpong .sprs{animation:seq var(--dur) steps(var(--cnt),jump-none) infinite alternate}
 .m-loop .sprs{animation:seq var(--dur) steps(var(--cnt)) infinite}
+
+/* V8.5: one native reference height for each role. Box dimensions are
+   source-pixel coordinates; no CSS width/height stretch or animated scaling. */
+:root #game .stage .fighter .sprw.mb85-sized{height:80%!important}
+:root #game #scr-select.mb82 .selprev .pv .sprw.mb85-sized{height:min(var(--mb85-select-h,76%),calc((100% - 2px) / 1.255903))!important}
+:root #game .stage .fighter .sprw.mb85-sized .act.mb85-layer,
+:root #game #scr-select.mb82 .selprev .pv .sprw.mb85-sized .act.mb85-layer{
+ height:var(--mb85-cell-height)!important;width:auto!important;
+ aspect-ratio:var(--mb-native-r)!important;max-width:none!important;max-height:none!important;min-height:0;
+ inset:auto auto var(--mb85-cell-bottom) 50%!important;
+ transform:translateX(var(--mb85-anchor))!important;box-sizing:content-box
+}
+@media(max-width:820px) and (orientation:portrait){
+ :root #game #scr-fight[data-mobile-ended="1"] .stage .fighter .sprw.mb85-sized{height:72%!important}
+}

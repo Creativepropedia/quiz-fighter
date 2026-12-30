@@ -97,7 +97,7 @@ function sprite(c,assets,id,pose,center,base,scale,flip,t){
  const r=assets.roles[id],a=r.actions[pose],im=assets.images[id+'/'+a.file],b=r.bounds[pose],count=a.count||a.frames,from=a.from||0,fw=im.width/a.frames,fh=im.height;
  let j;if(pose==='ko')j=count-1;else if(pose==='whiff')j=Math.min(count-1,Math.floor(clamp(t/1.6)*count));else{let q=(t/1.6)%2;if(q>1)q=2-q;j=Math.min(count-1,Math.floor(q*count));}
  const sx=(from+j)*fw+b[0],sy=b[1],sw=b[2]-b[0]+1,sh=b[3]-b[1]+1;
- const dw=Math.max(1,ir(sw*scale)),dh=Math.max(1,ir(sh*scale)),dx=ir(center-dw/2),dy=ir(base-(r.baseline-b[1])*scale);
+ const dw=Math.max(1,ir(sw*scale)),dh=Math.max(1,ir(sh*scale)),dx=ir(center-dw/2),dy=ir(base-((r.geometry?.[pose]?.floor??r.baseline)-b[1])*scale);
  c.save();if(flip){c.translate(ir(2*center),0);c.scale(-1,1);}
  c.imageSmoothingEnabled=false;c.drawImage(im,sx,sy,sw,sh,dx,dy,dw,dh);c.restore();
  return {x:dx,y:dy,w:dw,h:dh,ratio:dw/dh,sourceRatio:sw/sh};
@@ -170,12 +170,19 @@ function stagePanel(c,b,assets,d,p,t,lang,options={}){
  if(d.winner===1)cs=[x+w*.22,x+w*.66];
  // Stable union crop; one uniform scale for the two characters, no stretching, no moving center.
  const a=[assets.roles[d.left].bounds[pose0],assets.roles[d.right].bounds[pose1]];
- const cap=(w*.40)/Math.max(a[0][2]-a[0][0]+1,a[1][2]-a[1][0]+1);
- const sf=Math.max(.12,Math.min(space/295,cap));
+ const poses=[pose0,pose1],roles=[assets.roles[d.left],assets.roles[d.right]];
+ const profiles=roles.map((r,i)=>r.geometry?.[poses[i]]);
+ const refs=profiles.map(g=>g?.ref||295);
+ const widths=a.map((b,i)=>(b[2]-b[0]+1)/refs[i]);
+ const tops=a.map((b,i)=>((profiles[i]?.floor??roles[i].baseline)-b[1])/refs[i]);
+ // Same standing reference size for both roles, with a shared cap for
+ // extreme victory positions or the entire held KO silhouette.
+ const target=Math.max(1,Math.min(space/Math.max(1,...tops),w*.40/Math.max(...widths)));
+ const scales=refs.map(r=>target/r);
  // Foot shadows are chunky, translucent pixel steps, attached to the baseline.
- for(let i=0;i<2;i++){let sw=Math.min(w*.22,(a[i][2]-a[i][0])*sf*.72);R(c,cs[i]-sw/2,base-2,sw,2,'rgba(5,8,20,.62)');R(c,cs[i]-sw*.35,base-4,sw*.7,4,'rgba(5,8,20,.32)');}
+ for(let i=0;i<2;i++){let sw=Math.min(w*.22,(a[i][2]-a[i][0])*scales[i]*.72);R(c,cs[i]-sw/2,base-2,sw,2,'rgba(5,8,20,.62)');R(c,cs[i]-sw*.35,base-4,sw*.7,4,'rgba(5,8,20,.32)');}
  // The original arena and sprites are always underneath the new result graphics.
- const bounds=[sprite(c,assets,d.left,pose0,cs[0],base,sf,false,pose0==='whiff'?1.6:Math.min(t,DURATION)),sprite(c,assets,d.right,pose1,cs[1],base,sf,true,pose1==='whiff'?1.6:Math.min(t,DURATION))];
+ const bounds=[sprite(c,assets,d.left,pose0,cs[0],base,scales[0],false,pose0==='whiff'?1.6:Math.min(t,DURATION)),sprite(c,assets,d.right,pose1,cs[1],base,scales[1],true,pose1==='whiff'?1.6:Math.min(t,DURATION))];
  c.save();c.beginPath();c.rect(x+2,y+(big?27:22),w-4,h-(big?29:24));c.clip();fragments(c,b,p,d.id,t,x+w/2,titleY+th/2);c.restore();
  // Angled pixel banner plus a sculpted bitmap headline.
  const tw=measure(d.title,z).w+Math.max(18,z*7),ribbonW=Math.min(w-10,tw+26),rx=x+(w-ribbonW)/2;
