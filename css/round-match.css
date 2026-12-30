@@ -9,3 +9,29 @@
 #game #mb74RoundBanner canvas{image-rendering:pixelated;max-width:100%;max-height:100%;display:block}
 #game #mb74RoundExit{position:absolute;bottom:5px;left:50%;transform:translateX(-50%);z-index:14;background:#11182b;border:1px solid #75839d;color:#f4f5ff;font:400 12px/1.2 var(--mbhud-font,monospace);padding:8px 12px;border-radius:0;min-height:32px}
 @media(orientation:portrait){#game #mb74RoundScore{gap:4px;font-size:11px}#game .mb74-pips i{width:8px;height:8px}}
+
+/* V8.8.0 — cinematic slash card on the fixed stage HUD, never inside the
+   moving camera world. Only one flat caption; no layer/shadow/stroke. */
+#game #mb74RoundBanner{inset:7% 0 auto;align-items:flex-start;overflow:visible;z-index:13;max-height:none}
+#game #mb74RoundBanner[data-kind="ko"],#game #mb74RoundBanner[data-kind="perfect-ko"]{top:4.5%}
+#game #mb74RoundBanner[data-kind="draw"],#game #mb74RoundBanner[data-kind="p1"],#game #mb74RoundBanner[data-kind="p2"]{top:9%}
+#game #mb74RoundBanner .mb88-round-card{position:relative;max-width:100%;transform-origin:center;pointer-events:none}
+#game #mb74RoundBanner .mb88-round-card canvas{display:block;width:100%;height:auto;max-height:none;image-rendering:pixelated}
+#game #mb74RoundBanner .mb88-round-caption{
+ display:table;position:relative;z-index:2;box-sizing:border-box;max-width:95%;margin:-2px auto 0;padding:4px 11px;
+ background:#101827f5;color:#f6f7fa;border:1px solid #49576e;
+ font:600 clamp(12px,1.4vw,16px)/1.3 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+ letter-spacing:.025em;text-align:center;text-shadow:none;-webkit-text-stroke:0;filter:none;overflow-wrap:anywhere
+}
+#game #mb74RoundBanner .mb88-round-caption[hidden]{display:none!important}
+#game #stage.mb88-ready #cd{display:none!important}
+@media(max-width:680px) and (orientation:portrait){
+ #game #mb74RoundBanner{top:10%}
+ #game #mb74RoundBanner[data-kind="ko"],#game #mb74RoundBanner[data-kind="perfect-ko"]{top:5%}
+ #game #mb74RoundBanner .mb88-round-caption{font-size:12px;padding:4px 8px}
+}
+@media(orientation:landscape) and (max-height:520px){
+ #game #mb74RoundBanner{top:5%}
+ #game #mb74RoundBanner[data-kind="ko"],#game #mb74RoundBanner[data-kind="perfect-ko"]{top:3%}
+ #game #mb74RoundBanner .mb88-round-caption{font-size:12px;padding:3px 9px}
+}

@@ -66,43 +66,42 @@ function startFight({ skipIntro = false } = {}) {
   updateIntro();
 }
 function updateIntro() {
-  // Keep the existing intro gate closed for BOTH intro and in-arena countdown.
-  // No quiz timer, answer processing, or spectator sync until FIGHT.
+  // V8.8: same intro/answer gate and existing 100ms tick. Only the presentation
+  // is shortened to the approved ROUND -> READY -> FIGHT sequence.
   if (S.openingCountdownAt != null) {
-    const elapsed = Math.max(0, Date.now() - S.openingCountdownAt);
-    if (elapsed >= CONFIG.COUNTDOWN * 1000 + 600) {
-      S.openingCountdownAt = null; S.countdown = -1;
-      return finishOpening();
-    }
-    const next = Math.max(0, CONFIG.COUNTDOWN - Math.floor(elapsed / 1000));
-    if (next !== S.countdown) {
-      S.countdown = next; render();
-      if (next > 0) Sfx.play('count');
-    }
-    return;
+    if(Date.now()-S.openingCountdownAt<800)return;
+    S.openingCountdownAt=null;S.countdown=-1;
+    return finishOpening();
   }
   if(S.roundBannerAt!=null){
-    if(Date.now()-S.roundBannerAt<1550)return;
-    S.roundBannerAt=null;S.roundBanner=null;
-    S.openingCountdownAt=Date.now();S.countdown=CONFIG.COUNTDOWN;render();Sfx.play('count');return;
+    const duration=S.roundBanner?.ms||1800;
+    if(Date.now()-S.roundBannerAt<duration)return;
+    S.roundBannerAt=null;
+    S.openingCountdownAt=Date.now();S.countdown=0;
+    S.roundBanner={title:'READY',sub:'',kind:'ready',ms:800};
+    // Existing arcade-opening.js emits Clifford READY once on countdown=0.
+    // Keeping that gate avoids a second READY announcer.
+    Sfx.playUI?.('ready',.4);render();return;
   }
-  const elapsed = Date.now() - S.introStartedAt;
-  let done = elapsed >= (S.introMinMs||0);
-  for (const t of TEAMS) {
-    const ms = S.match.attempt===1?Sprite.duration(CHARS[S.chars[t]],'intro'):0;
-    if (elapsed < ms) done = false;
-    else if (fighter(t).dataset.pose === 'intro') pose(t, 'guard');
+  const elapsed=Date.now()-S.introStartedAt;
+  let done=elapsed>=(S.introMinMs||0);
+  for(const t of TEAMS){
+    const ms=S.match.attempt===1?Sprite.duration(CHARS[S.chars[t]],'intro'):0;
+    if(elapsed<ms)done=false;
+    else if(fighter(t).dataset.pose==='intro')pose(t,'guard');
   }
-  if (!done) return;
-  const side=Match.point(),sub=side?'MATCH POINT P'+(side==='L'?1:2):Match.round()===3?'NEXT WIN TAKES THE MATCH':S.match.last?.winner===null&&S.match.attempt>1?'DRAW REPLAY':'FIRST TO 2 WINS';
-  S.roundBannerAt=Date.now();S.roundBanner={title:Match.label(),sub,kind:Match.round()===3?'perfect':'win'};
-  Sfx.playUI?.('vs-boom',.30);Sfx.playAnnouncer?.(Match.round()===3?'final-round':Match.round()===2?'round-two':'round-one');
-  render();
+  if(!done)return;
+  const n=Match.round(),side=Match.point(),m=S.match,score=m.wins.L+' - '+m.wins.R;
+  const sub=score+'  '+(m.last?.winner===null&&m.attempt>1?'DRAW REPLAY':n===3?'DECIDING BATTLE':side?'MATCH POINT P'+(side==='L'?1:2):'FIRST TO 2 WINS');
+  S.roundBannerAt=Date.now();S.roundBanner={title:Match.label(),sub,kind:n===1?'one':n===2?'two':'final',ms:n===1?2150:1800};
+  render();Sfx.playUI?.('vs-boom',n===3?.55:.35);
+  Sfx.playAnnouncer?.(n===3?'final-round':n===2?'round-two':'round-one');
 }
 function finishOpening() {
   S.intro = false; S.roundBanner=null; S.roundBannerAt=null;
   TEAMS.forEach(t => { S.teams[t].deadline = Date.now() + CONFIG.TIME * 1000; S.teams[t].remaining = CONFIG.TIME; });
-  announce('FIGHT!', ''); Sfx.play('go'); render();
+  if(!window.MoneyBattleRoundUI?.present?.('FIGHT!','','fight',900))announce('FIGHT!', '');
+  Sfx.play('go'); render();
   if (S.online) sendHello();
   // 网络延迟造成对手略早完成 Intro 时，暂存消息，避免动画被打断。
   const pending = S.introPending; S.introPending = [];
@@ -265,19 +264,24 @@ function endPoses() {
   const w=S.winner,changed=S.outcomeAudioWinner!==w;
   if(changed){Sfx.cancelOutcome?.();S.outcomeAudioWinner=w}
   if(!w){
-    if(changed)Sfx.playMatchOutcome?.(null,null,{kind:'draw',cue:'draw'});
     return TEAMS.forEach(t=>{const f=fighter(t);f.dataset.pose='draw';Sprite.showDraw(f,CHARS[S.chars[t]]);if(changed)Sfx.play('whiff',CHARS[S.chars[t]],{level:.65})});
   }
   const o=other(w);
-  if(changed&&Match.roundPerfect()){Sfx.playAnnouncer?.('perfect')}
+  if(changed&&Match.roundPerfect()&&!(typeof perfectKOVoicePlayed==='function'&&perfectKOVoicePlayed(w))){Sfx.playAnnouncer?.('perfect')}
   pose(w,'win');if(S.hp[o]===0){if(fighter(o).dataset.pose!=='ko')pose(o,'ko')}else pose(o,'miss');
 }
 function enterRoundBreak(){
   if(!S.match||S.match.done||S.roundIntermission)return;
   S.roundIntermission=true;S.roundReadyAt=Date.now();S.resultReady=false;
-  const w=S.winner,point=Match.point(),perfect=Match.roundPerfect();
-  S.roundBanner={title:w?(perfect?'PERFECT!':'P'+(w==='L'?1:2)+' WINS ROUND'):'DRAW!',sub:w?(point?'MATCH POINT P'+(point==='L'?1:2):'ROUND COMPLETE'):'SCORE UNCHANGED - REPLAY',kind:w?(perfect?'perfect':'win'):'draw'};
-  if(point)Sfx.playAnnouncer?.('match-point');
+  const w=S.winner,point=Match.point();
+  const score=S.match.wins.L+' - '+S.match.wins.R;
+  const p=w==='L'?1:2;
+  S.roundBanner=w?{title:'ROUND WINNER',sub:'P'+p+'  '+score+(point?'  MATCH POINT P'+(point==='L'?1:2):''),kind:w==='L'?'p1':'p2'}:
+    {title:'DRAW!',sub:score+'  SCORE UNCHANGED - REPLAY',kind:'draw'};
+  // One round-end cue. The existing DRAW sting remains, but plays with the
+  // banner after whiff; MATCH POINT is a caption, not overlapping speech.
+  if(w)Sfx.playAnnouncer?.(w==='L'?'p1-wins':'p2-wins');
+  else Sfx.playMatchOutcome?.(null,null,{kind:'draw',cue:'draw'});
   if(S.online&&!S.spectator&&S.me==='R')netSend({t:'roundReady',...Match.tag()});
   if(!S.online||S.me==='L')planNextRound();
   if(S.pendingRoundStart){const m=S.pendingRoundStart;S.pendingRoundStart=null;onRoundStart(m)}

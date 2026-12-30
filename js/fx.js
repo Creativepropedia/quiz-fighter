@@ -60,6 +60,7 @@ function fx(cls, x, y, content, ms) {
 function announce(content, cls) { fx('announce ' + (cls || ''), null, null, content, cls ? 1700 : 900); }
 function clearEffects(keepCombat=false) {
   cameraStop();
+  window.MoneyBattleRoundUI?.reset?.();
   if(!keepCombat) resetCombatTimeline();
   stage().classList.remove('mb72-hitstop');
   stopFinisherFlight();
@@ -103,7 +104,7 @@ const SPECIAL_CONTACT=Object.freeze({
 const finisherTrace = {starts:0,completions:0,last:null};
 const finisherStripAnims=[];
 window.MoneyBattleFinisher = Object.freeze({
-  audit:()=>({version:'8.4.4',cueVersion:'8.7.0',starts:finisherTrace.starts,completions:finisherTrace.completions,
+  audit:()=>({version:'8.4.4',cueVersion:'8.8.0',starts:finisherTrace.starts,completions:finisherTrace.completions,
     ...finisherTrace.last,hitStopActive:stage().classList.contains('mb72-hitstop')})
 });
 // V8.4.0: retain V8.3.4 independent lanes; add tightly bounded local impact choreography.
@@ -874,16 +875,11 @@ function cinematicKO(from, to, job) {
   const place=()=>{fa.getAnimations().forEach(x=>x.cancel());setOffset(from,singleGeometry(job).dest);};
   S.koWinner=from;const started=Date.now();S.koUntil=started+totalMs;
   finisherTrace.starts++;
-  const trace=finisherTrace.last={phase:'approach',from,to,attacker:a.id,victim:b.id,boss,started,totalMs,
+  const trace=finisherTrace.last={phase:'approach',from,to,matchId:S.match?.id,attempt:S.match?.attempt,attacker:a.id,victim:b.id,boss,started,totalMs,
     contactFrame:job.info.frame,frames,contactTime,windupMs,windupRate:rate,hitStopMs:hitStop,
     specialMs,launchMs,downMs,holdMs:finalHold,impactMs,remainingMs,specialFxMs,koFxMs,
     expectedAnnounceMs:cueMs,koCueHold:FINISHER.koCueHold,landingMs,motion:'compositor-speed-ramp',distance:0,lift:0,momentum,addedMotionLoops:0,bannerMs:FINISHER.bannerMs};
-  // Prepare the existing pixel HUD once during approach. Hidden until the finisher ends;
-  // no additional bitmap and no synchronous text rasterization at contact.
-  const koBanner=document.createElement('div');
-  koBanner.className='fx announce ko mb844-ko';koBanner.textContent='K.O.';
-  koBanner.style.visibility='hidden';koBanner.style.animation='none';
-  stage().appendChild(koBanner);
+  // V8.8 reuses the existing round overlay; no hidden duplicate K.O. node.
   pose(from,'dash');
   const approach=signatureTravel(from,0,dx,'dash',DASH_MS,approachGeometry.actorHeight);
   fa.animate(approach||[{transform:'translateX(0)'},{transform:'translateX('+dx+'px)'}],{duration:DASH_MS,easing:approach?'linear':'ease-in',fill:'forwards'});
@@ -980,13 +976,35 @@ function cinematicKO(from, to, job) {
       const cue=()=>{
         if(combatActive!==job||S.screen!=='fight'||trace.announceAt)return;
         cameraStop();trace.phase='ko-cue';
-        koBanner.style.visibility='';koBanner.style.animation='';
-        trace.announceAt=Date.now();Sfx.playKOAnnouncer?.(0,hold);
-        later(FINISHER.bannerMs,()=>koBanner.remove());
+        // Derive the label only from the CURRENT host-accepted round report.
+        // No new scoring rule, packet, damage, or attack profile. A delayed
+        // authoritative packet falls back to neutral K.O.; Perfect is still
+        // announced in the original endPoses path when the report arrives.
+        const report=S.match?.last;
+        const perfect=report?.attempt===S.match?.attempt&&report?.winner===from&&report.reason==='ko'&&report.perfect===true;
+        const kind=perfect?'perfect-ko':'ko',title=perfect?'PERFECT K.O.':'K.O.';
+        const presented=window.MoneyBattleRoundUI?.present?.(title,perfect?'FLAWLESS VICTORY':'KNOCKOUT',kind,perfect?2150:1400);
+        const cueHold=presented&&perfect?2250:hold;
+        trace.koCueHold=cueHold;trace.koKind=presented?kind:'ko';trace.authoritative=report?.attempt===S.match?.attempt&&report?.winner===from;
+        trace.bannerMs=presented?(perfect?2150:1400):FINISHER.bannerMs;
+        trace.totalMs=cueMs+cueHold;
+        if(!presented){
+          // The approved V8.7 HUD remains an emergency fallback for stale
+          // GitHub Pages assets or an unsupported canvas.
+          const koBanner=document.createElement('div');
+          koBanner.className='fx announce ko mb844-ko';koBanner.textContent='K.O.';
+          stage().appendChild(koBanner);later(FINISHER.bannerMs,()=>koBanner.remove());
+        }
+        trace.announceAt=Date.now();Sfx.playKOAnnouncer?.(0,cueHold);
+        if(presented&&perfect)later(1050,()=>{
+          if(combatActive===job&&S.screen==='fight'&&S.match?.id===trace.matchId&&S.match?.attempt===trace.attempt){
+            trace.perfectVoicePlayed=!!Sfx.playAnnouncer?.('perfect');
+          }
+        });
         // Keep the original final down cell, let the approved KO clip finish,
         // then allow the original result/victory scheduler to continue.
-        S.koUntil=trace.announceAt+hold;
-        later(hold,()=>{
+        S.koUntil=trace.announceAt+cueHold;
+        later(cueHold,()=>{
           if(combatActive!==job)return;
           trace.phase='completed';trace.completedAt=Date.now();finisherTrace.completions++;finishCombatJob(job);
         });
@@ -1001,6 +1019,10 @@ function cinematicKO(from, to, job) {
     jobNumber(job,{...p,x:p.contactX},dir);jobCombo(job);
     if(!cameraFinisher(job,p,flight,hitStop,launchMs,boss))legacyFinisherShake(enhanced?(boss?22:17):13,dir);
   }
+}
+function perfectKOVoicePlayed(w){
+  const t=finisherTrace.last;
+  return !!(t?.perfectVoicePlayed&&t.from===w&&t.matchId===S.match?.id&&t.attempt===S.match?.attempt);
 }
 function playMissPose(t,token){
   pose(t,'miss');const epoch=poseEpoch[t];
