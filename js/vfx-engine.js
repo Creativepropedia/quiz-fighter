@@ -122,7 +122,7 @@
   detach();host=stage;
   try{back=canvas('mb-v5-layer mb-v5-back',1);front=canvas('mb-v5-layer mb-v5-front',3);
    bg=back.getContext('2d',{alpha:true});fg=front.getContext('2d',{alpha:true});if(!bg||!fg){detach();return false}
-   host.classList.add('mb-vfx-v5');host.appendChild(back);host.appendChild(front);
+   host.classList.add('mb-vfx-v5');const world=host.querySelector(':scope > .mb-camera-world')||host;world.appendChild(back);world.appendChild(front);
    if(typeof ResizeObserver==='function'){layoutObserver=new ResizeObserver(()=>{geometryDirty=true});layoutObserver.observe(host)}
    return true;
   }catch(e){fault=String(e);detach();return false}

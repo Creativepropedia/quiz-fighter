@@ -35,7 +35,8 @@
  const make=(tag,cls)=>{const e=document.createElement(tag);e.className=cls;e.setAttribute('aria-hidden','true');return e};
  const art=make('canvas','mb-arena-base'),floor=make('canvas','mb-arena-floor'),motes=make('canvas','mb-arena-motes'),label=make('div','mb-arena-label');
  const en=make('span','en'),zh=make('span','zh');label.append(en,zh);
- st.prepend(art,floor,motes,label);
+ const world=st.querySelector(':scope > .mb-camera-world')||st;
+ world.prepend(art,floor,motes);st.prepend(label);
  const ctx=art.getContext('2d'),g=floor.getContext('2d'),ambient=motes.getContext('2d');
  const reduced=matchMedia('(prefers-reduced-motion:reduce)');
  const portrait=matchMedia('(max-width:820px) and (orientation:portrait)');

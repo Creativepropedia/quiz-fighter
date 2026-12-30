@@ -48,7 +48,7 @@
       back=canvas('back',1);front=canvas('front',3);
       bg=back.getContext('2d',{alpha:true});fg=front.getContext('2d',{alpha:true});
       if(!bg||!fg) {detach(); return false;}
-      stage.appendChild(back); stage.appendChild(front); return true;
+      const world=stage.querySelector(':scope > .mb-camera-world')||stage;world.appendChild(back);world.appendChild(front); return true;
     } catch(e) {fault=String(e);detach();return false;}
   }
   function dimensions() {

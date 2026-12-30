@@ -5,7 +5,7 @@
   try {
     if(typeof window==='undefined'||!document.head) return;
     const version='5.1';
-    const url=p=>new URL(p+'?v='+((p==='js/vfx-engine.js'||p==='js/vfx-fallback.js')?(p==='js/vfx-engine.js'?'8.4.1':'5.1.2-mobile-finisher-7.2'):version),document.baseURI).href;
+    const url=p=>new URL(p+'?v='+((p==='js/vfx-engine.js'||p==='js/vfx-fallback.js')?(p==='js/vfx-engine.js'?'8.7.0':'8.7.0'):version),document.baseURI).href;
     const load=(path,done)=>{
       const n=document.createElement('script');n.src=url(path);n.async=true;
       if(done){n.onload=done;n.onerror=done;}
@@ -42,7 +42,7 @@ function clearCombatVfx() {
 }
 // ---------- 格斗动画 ----------
 function pose(t, p, durationMs=0) { clearImpactHold(t); const f = fighter(t); poseEpoch[t]++; f.dataset.pose = p; Sprite.show(f, p, durationMs); signatureStrike(t,p,f); }
-function point(t, fy, bounds=null) { const s = bounds||stage().getBoundingClientRect(), r = fighter(t).getBoundingClientRect(); return { x:r.left - s.left + r.width / 2, y:r.top - s.top + r.height * fy, w:r.width, h:r.height }; }
+function point(t, fy, bounds=null) { const s = bounds||stage().getBoundingClientRect(), r = cameraWorldRect(fighter(t),s); return { x:r.left - s.left + r.width / 2, y:r.top - s.top + r.height * fy, w:r.width, h:r.height }; }
 function shake(px) {
   // Respect reduced-motion preference; camera-only transformation, no pose/time changes.
   try {if(typeof window!=='undefined'&&window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return;} catch(_){}
@@ -53,10 +53,13 @@ function fx(cls, x, y, content, ms) {
   const n = document.createElement('div'); n.className = 'fx ' + cls;
   if (x !== null) { n.style.left = x + 'px'; n.style.top = y + 'px'; }
   if (content) n.innerHTML = content;
-  stage().appendChild(n); later(ms, () => n.remove()); return n;
+  // World impacts follow the same transform as both fighters. Text stays fixed.
+  const host=n.classList.contains('spark')?(cameraWorld()||stage()):stage();
+  host.appendChild(n); later(ms, () => n.remove()); return n;
 }
 function announce(content, cls) { fx('announce ' + (cls || ''), null, null, content, cls ? 1700 : 900); }
 function clearEffects(keepCombat=false) {
+  cameraStop();
   if(!keepCombat) resetCombatTimeline();
   stage().classList.remove('mb72-hitstop');
   stopFinisherFlight();
@@ -72,7 +75,7 @@ function clearEffects(keepCombat=false) {
 const DASH_MS = 170;
 // Cosmetic timeline only: no network messages, HP, answer clocks or result rules.
 // V8.4.4: longer airborne arc, faster grounded settling. No new per-frame work.
-const FINISHER = Object.freeze({finalHold:260, retreat:250, poseHold:65, flightScale:2.03, fallScale:1.08, recoveryRate:1.65,bannerMs:1100});
+const FINISHER = Object.freeze({finalHold:260, retreat:250, poseHold:65, flightScale:2.03, fallScale:1.08, recoveryRate:1.65,bannerMs:1100,koCueHold:1600});
 // Measured from the unchanged 12 seven-cell down.png sheets. Conservative alpha
 // envelope [left, right, highest airborne pixel] in source-cell coordinates.
 // It lets narrow phones use transparent padding without shrinking any character.
@@ -100,7 +103,7 @@ const SPECIAL_CONTACT=Object.freeze({
 const finisherTrace = {starts:0,completions:0,last:null};
 const finisherStripAnims=[];
 window.MoneyBattleFinisher = Object.freeze({
-  audit:()=>({version:'8.4.4',starts:finisherTrace.starts,completions:finisherTrace.completions,
+  audit:()=>({version:'8.4.4',cueVersion:'8.7.0',starts:finisherTrace.starts,completions:finisherTrace.completions,
     ...finisherTrace.last,hitStopActive:stage().classList.contains('mb72-hitstop')})
 });
 // V8.4.0: retain V8.3.4 independent lanes; add tightly bounded local impact choreography.
@@ -243,8 +246,146 @@ function holdImpactPose(t,ms,frameTime){
     if(h.epoch===poseEpoch[t]&&a.playState==='paused'&&!S.paused)a.play();
   });
 }
-function normalShake(profile,dir){
+// V8.7 Dynamic Combat Camera: the original stage and HUD stay fixed. Only one
+// native transform track on a world plane; no additional render loop or canvas.
+let cameraTrack=null,cameraBase=null,cameraObserver=null;
+const cameraStats={shots:0,punch:0,kick:0,trade:0,charge:0,finisher:0,landing:0,peak:1,resizeResets:0,fault:null,last:null};
+function cameraWorld(){const e=document.getElementById('mb-camera-world');return e?.parentElement===stage()?e:null;}
+function cameraEnabled(){return !!cameraWorld()?.animate&&!reducedCombatMotion();}
+function cameraStop(){
+  if(cameraTrack){cameraTrack.onfinish=null;cameraTrack.cancel();cameraTrack=null;}
+  cameraBase=null;cameraObserver?.disconnect();
+  window.removeEventListener('resize',cameraResize);
+}
+function cameraResize(){if(cameraTrack){cameraStats.resizeResets++;cameraStop();}}
+function cameraWatch(){
+  window.addEventListener('resize',cameraResize,{passive:true});
+  if(typeof ResizeObserver==='function'){
+    if(!cameraObserver)cameraObserver=new ResizeObserver(()=>{
+      if(!cameraTrack||!cameraBase)return;
+      const r=stage().getBoundingClientRect();
+      if(Math.abs(r.width-cameraBase.sw)>.5||Math.abs(r.height-cameraBase.sh)>.5)cameraResize();
+    });
+    cameraObserver.observe(stage());
+  }
+}
+// The original stage client rect never transforms. Recover the pre-camera
+// coordinates for all actual combat geometry, including interrupted counters.
+function cameraWorldRect(el,bounds=null){
+  const r=el.getBoundingClientRect();
+  if(!cameraTrack||!cameraBase)return r;
+  const w=cameraWorld();if(!w||!w.contains(el))return r;
+  const st=bounds||stage().getBoundingClientRect(),raw=w.getBoundingClientRect(),base=cameraBase;
+  const uw=st.width-base.dx,uh=st.height-base.dy;
+  if(!(uw>0&&uh>0&&raw.width>0&&raw.height>0))return r;
+  const sx=raw.width/uw,sy=raw.height/uh,left=st.left+base.x+(r.left-raw.left)/sx,top=st.top+base.y+(r.top-raw.top)/sy;
+  const width=r.width/sx,height=r.height/sy;
+  return {left,top,right:left+width,bottom:top+height,width,height};
+}
+function cameraContext(){
+  if(!cameraEnabled())return null;
+  const world=cameraWorld(),st=stage().getBoundingClientRect();
+  if(!cameraTrack||!cameraBase){
+    const raw=world.getBoundingClientRect();
+    if(!(raw.width>0&&raw.height>0&&st.width>0&&st.height>0))return null;
+    cameraBase={x:raw.left-st.left,y:raw.top-st.top,dx:st.width-raw.width,dy:st.height-raw.height,sw:st.width,sh:st.height};
+  }
+  const base=cameraBase,w=st.width-base.dx,h=st.height-base.dy;
+  if(!(w>0&&h>0))return null;
+  return {st,w,h,x:st.left+base.x,y:st.top+base.y,bx:base.x,by:base.y,mobile:window.matchMedia?.('(max-width:820px), (max-height:520px)').matches};
+}
+function cameraPose(){
+  const el=cameraWorld(),t=el?getComputedStyle(el).transform:'none';
+  if(t==='none'||!t)return {scale:1,x:0,y:0};
+  const m=new DOMMatrixReadOnly(t);return {scale:m.a,x:m.e,y:m.f};
+}
+function cameraBox(t,cx,poseName=null,home=false){
+  const c=CHARS[S.chars[t]],f=fighter(t),p=cameraWorldRect(f,cx.st),pose=poseName||f.dataset.pose;
+  const a=c?.sprite?.actions?.[c?.sprite?.poses?.[pose]||pose||'idle'];
+  const g=Sprite.geometry(c,a);
+  let x=p.left-cx.x+p.width*.5,y=p.bottom-cx.y;
+  if(home)x-=offsetX(t);
+  if(!g)return {l:p.left-cx.x,r:p.right-cx.x,t:p.top-cx.y,b:p.bottom-cx.y};
+  const scale=p.height*.8/g.ref,sign=t==='L'?1:-1,lo=sign*(g.lo-g.x)*scale,hi=sign*(g.hi-g.x)*scale;
+  return {l:x+Math.min(lo,hi),r:x+Math.max(lo,hi),t:y+(g.top-g.floor)*scale,b:y+Math.max(0,g.h-g.floor)*scale};
+}
+function cameraUnion(...boxes){return {l:Math.min(...boxes.map(b=>b.l)),r:Math.max(...boxes.map(b=>b.r)),t:Math.min(...boxes.map(b=>b.t)),b:Math.max(...boxes.map(b=>b.b))};}
+function cameraMoveBox(b,x=0,y=0){return {l:b.l+x,r:b.r+x,t:b.t+y,b:b.b+y};}
+function cameraPad(b,p=3){return {l:b.l-p,r:b.r+p,t:b.t-p,b:b.b+p};}
+const cameraWide={scale:1,x:0,y:0};
+function cameraFrame(w,h,wanted,focus,box,impulse=0){
+  const safe={l:limit(box.l,0,w),r:limit(box.r,0,w),t:limit(box.t,0,h),b:limit(box.b,0,h)};
+  const max=Math.min(w/Math.max(1,safe.r-safe.l),h/Math.max(1,safe.b-safe.t)),s=Math.max(1,Math.min(wanted,max));
+  const xMin=Math.max(w-w*s,-safe.l*s),xMax=Math.min(0,w-safe.r*s);
+  const yMin=Math.max(h-h*s,-safe.t*s),yMax=Math.min(0,h-safe.b*s);
+  if(xMin>xMax+.001||yMin>yMax+.001)return cameraWide;
+  return {scale:s,x:limit(w*.5-focus.x*s+impulse,xMin,xMax),y:limit(h*.48-focus.y*s,yMin,yMax)};
+}
+function cameraPlay(kind,frames,ms,hold=false){
+  if(!cameraEnabled()||!cameraBase)return false;
+  const el=cameraWorld(),current=cameraPose();
+  if(cameraTrack){cameraTrack.onfinish=null;cameraTrack.cancel();cameraTrack=null;}
+  if(normalCamera){normalCamera.cancel();normalCamera=null;}
+  const tx=k=>'translate('+k.x+'px,'+k.y+'px) scale('+k.scale+')';
+  const keys=[{offset:0,transform:tx(current),easing:'cubic-bezier(.19,.76,.3,1)'},...frames.map(k=>({offset:k.at,transform:tx(k),easing:k.ease||'cubic-bezier(.22,.65,.34,1)'}))];
+  const a=el.animate(keys,{duration:ms,fill:'forwards',easing:'linear'});
+  cameraTrack=a;cameraWatch();
+  const peak=Math.max(current.scale,...frames.map(k=>k.scale));cameraStats.shots++;cameraStats[kind]++;
+  cameraStats.peak=Math.max(cameraStats.peak,peak);cameraStats.last={kind,ms,peak:+peak.toFixed(3),keys:keys.length};
+  a.onfinish=()=>{if(cameraTrack===a&&!hold)cameraStop();};
+  return true;
+}
+// Any unexpected geometry/animation error falls back to the original camera,
+// never to a broken attack. Keep just one bounded audit record, not a shot log.
+function cameraSafe(fn){try{return fn()||false}catch(e){cameraStats.fault=String(e);cameraStop();return false}}
+function cameraEnvelope(cx,includeHome=true){
+  const a=cameraBox('L',cx),b=cameraBox('R',cx);
+  return cameraPad(includeHome?cameraUnion(a,b,cameraBox('L',cx,'guard',true),cameraBox('R',cx,'guard',true)):cameraUnion(a,b),3);
+}
+function cameraNormal(profile,dir,b,trade=false){return cameraSafe(()=>{
+  const cx=cameraContext();if(!cx||!b)return false;
+  const {w,h,mobile}=cx,target=dir>0?'R':'L',victim=cameraBox(target,cx);
+  const env=cameraUnion(cameraEnvelope(cx,true),cameraPad(cameraMoveBox(victim,dir*w*.035),3));
+  const focus={x:trade?w*.5:b.contactX-cx.bx,y:limit(b.contactY-cx.by,h*.24,h*.72)};
+  const scale=trade?(mobile?1.07:1.11):profile.kind==='kick'?(mobile?1.075:1.13):(mobile?1.05:1.09);
+  const shot=cameraFrame(w,h,scale,focus,env,dir*(mobile?1.3:2.3)),rebound=cameraFrame(w,h,1+(shot.scale-1)*.42,focus,env,-dir*.8);
+  return cameraPlay(trade?'trade':profile.kind,[{...shot,at:.14},{...shot,at:.23,ease:'ease-out'},{...rebound,at:.50},{...cameraWide,at:1}],trade?345:profile.kind==='kick'?330:245);
+});}
+function cameraCharge(job,ms){return cameraSafe(()=>{
+  const cx=cameraContext();if(!cx)return false;
+  const {w,h,mobile}=cx,a=point(job.from,.45,cx.st),b=point(job.to,.45,cx.st);
+  const focus={x:(a.x+b.x)*.5-cx.bx,y:(a.y+b.y)*.5-cx.by};
+  const shot=cameraFrame(w,h,mobile?1.085:1.15,focus,cameraEnvelope(cx,false),0);
+  return cameraPlay('charge',[{...shot,at:1}],ms,true);
+});}
+function cameraFinisher(job,b,flight,hitStop,launchMs,boss){return cameraSafe(()=>{
+  const cx=cameraContext();if(!cx)return false;
+  const {w,h,mobile}=cx,dir=job.from==='L'?1:-1,a=cameraBox(job.from,cx),v=cameraBox(job.to,cx);
+  const focus={x:b.contactX-cx.bx,y:limit(b.contactY-cx.by,h*.22,h*.73)};
+  // Same original V8.4.4 flight path: preserve both character silhouettes,
+  // anticipate the existing airborne arc and pull back by its apex.
+  const d=flight.distance||0,lift=flight.lift||0;
+  const initial=cameraPad(cameraUnion(a,v,cameraMoveBox(v,d*.20,-lift*.32)),3);
+  const mid=cameraPad(cameraUnion(a,v,cameraMoveBox(v,d*.78,-lift)),3);
+  const impact=cameraFrame(w,h,mobile?(boss?1.105:1.085):(boss?1.185:1.15),focus,initial,dir*2);
+  const floating=cameraFrame(w,h,mobile?1.025:1.045,{x:focus.x+d*.45,y:focus.y-lift*.4},mid,0);
+  const ms=Math.max(260,hitStop+launchMs*.46),first=Math.min(.16,Math.max(.035,hitStop*.4/ms)),release=Math.max(first+.04,hitStop/ms);
+  const drift=Math.max(release+.04,(hitStop+launchMs*.19)/ms);
+  return cameraPlay('finisher',[{...impact,at:first},{...impact,at:release},{...floating,at:drift},{...cameraWide,at:1}],ms);
+});}
+function cameraLanding(dir){return cameraSafe(()=>{
+  const cx=cameraContext();if(!cx)return false;
+  const {w,h}=cx,k=cameraFrame(w,h,1.028,{x:w*.5,y:h*.70},cameraEnvelope(cx,true),-dir*1.3);
+  return cameraPlay('landing',[{...k,at:.12},{...cameraWide,at:1}],190);
+});}
+window.MoneyBattleCamera=Object.freeze({
+  audit:()=>({version:'8.7.0',enabled:cameraEnabled(),roles:Object.keys(SIGNATURE_MOTION).length,
+    active:!!cameraTrack,pose:cameraPose(),tracks:cameraTrack?1:0,addedMotionLoops:0,newCanvases:0,newAssets:0,...cameraStats})
+});
+
+function normalShake(profile,dir,b,trade=false){
   if(profile.camera<=0)return;
+  if(cameraNormal(profile,dir,b,trade))return;
   const r=stage().getBoundingClientRect(),mobile=window.matchMedia?.('(max-width:820px), (max-height:520px)').matches;
   const px=Math.min(profile.camera,Math.max(2,Math.min(mobile?8:12,r.width*.023,r.height*.05)));
   if(normalCamera)normalCamera.cancel();
@@ -325,12 +466,12 @@ function contactInfo(job){
   return {frame:Math.min(info[0],a?.frames||5),frames:a?.frames||5,reach:info[1],height:info[2],ms:Sprite.duration(c,job.action)||650};
 }
 function strikeBox(job){
-  const f=fighter(job.from),p=f.getBoundingClientRect(),layer=f.querySelector('.act[data-p~="'+job.action+'"]');
+  const f=fighter(job.from),p=cameraWorldRect(f),layer=f.querySelector('.act[data-p~="'+job.action+'"]');
   if(!layer)return {width:p.width,height:p.height,top:p.top,left:p.left,actorCenter:p.left+p.width*.5};
   // Measure this existing strip even when hidden; no canvas or new image decoding.
   const hidden=!layer.classList.contains('on');
   if(hidden){layer.style.visibility='hidden';layer.style.display='block';}
-  const r=layer.getBoundingClientRect();
+  const r=cameraWorldRect(layer);
   if(hidden){layer.style.display='';layer.style.visibility='';}
   return {width:r.width||p.width,height:r.height||p.height,top:r.height?r.top:p.top,left:r.width?r.left:p.left,actorCenter:p.left+p.width*.5};
 }
@@ -402,7 +543,7 @@ function recoilTarget(t,profile,r){
   const bounds=stage().getBoundingClientRect(),p=point(t,.5,bounds),home=homePoint(t,.5,bounds),dir=t==='L'?-1:1;
   // Bound the extra slide beyond the neutral position to the available arena
   // margin. A narrow phone cannot throw a fighter outside the original play area.
-  const art=fighter(t).querySelector('.act.on')?.getBoundingClientRect();
+  const layer=fighter(t).querySelector('.act.on'),art=layer?cameraWorldRect(layer,bounds):null;
   const half=Math.min((art?.width||p.w)*.5,p.w*.56),edge=dir<0?Math.min(home.x,half+bounds.width*.012):Math.max(home.x,bounds.width-half-bounds.width*.012);
   const room=Math.max(0,dir*(edge-p.x)),dist=Math.min(room,p.w*profile.recoil,bounds.width*.045);
   if(dist<1)return;
@@ -460,7 +601,7 @@ function normalContact(job){
   const a=strikeAnimation(job);if(a){a.currentTime=strikeTime(job);a.playbackRate=1;}
   const b=hitPoint(job),dir=job.from==='L'?1:-1,profile=impactProfile(job);
   holdImpactPose(job.from,profile.stop,strikeTime(job));hurt(job.to,profile);registerContact(job);
-  normalShake(impactEffects(job,b,dir,profile),dir);
+  normalShake(impactEffects(job,b,dir,profile),dir,b,false);
   job.phase='recovery';
   job.task=combatDelay(Math.max(80,job.info.ms-strikeTime(job))+profile.stop,()=>{
     if(lanes[job.from]!==job)return;
@@ -507,7 +648,7 @@ function exchangeContact(pair){
     const stamp=Date.now();for(const {job} of hits)registerContact(job,false,stamp);renderHP();
     let strongest=hits[0];
     for(const hit of hits){const {job,b,dir,profile}=hit;impactEffects(job,b,dir,profile);if(profile.camera>strongest.profile.camera)strongest=hit;job.phase='completed';combatStats.completed++;}
-    normalShake(strongest.profile,strongest.dir);pumpCombat();
+    normalShake(strongest.profile,strongest.dir,strongest.b,true);pumpCombat();
   });
 }
 function exchangeStart(first,second){
@@ -600,7 +741,7 @@ function forceCombatKO(from,to){
 }
 const copyJob=j=>j?{...j,task:undefined,info:j.info?{...j.info}:undefined}:null;
 window.MoneyBattleCombat=Object.freeze({
-  audit:()=>({version:'8.4.1',refinementVersion:'8.5.0',signatureVersion:'8.6.0',busy:combatBusy(),active:copyJob(combatActive||lanes[combatStats.last?.from]||lanes.L||lanes.R),
+  audit:()=>({version:'8.4.1',refinementVersion:'8.5.0',signatureVersion:'8.6.0',cameraVersion:'8.7.0',busy:combatBusy(),active:copyJob(combatActive||lanes[combatStats.last?.from]||lanes.L||lanes.R),
     activeBySide:{L:copyJob(lanes.L),R:copyJob(lanes.R)},exchange:exchange?{id:exchange.id,phase:exchange.phase}:null,
     retreating:TEAMS.filter(t=>movement[t]?.kind==='retreat'&&!lanes[t]),
     recoiling:TEAMS.filter(t=>movement[t]?.kind==='recoil'),holding:TEAMS.filter(t=>impactHolds[t]),
@@ -610,6 +751,11 @@ window.MoneyBattleCombat=Object.freeze({
 });
 // Replace only the KO camera's repeated reversals with one short damped impulse.
 function finisherShake(px,dir){
+  if(reducedCombatMotion())return;
+  if(cameraLanding(dir))return;
+  legacyFinisherShake(px,dir);
+}
+function legacyFinisherShake(px,dir){
   if(reducedCombatMotion())return;
   const st=stage(),r=st.getBoundingClientRect();
   const cap=Math.min(px,Math.max(3,Math.min(14,r.width*.018,r.height*.035)));
@@ -632,7 +778,7 @@ function prepareFinisherFlight(to,dir,launchMs,downMs,rm,hitStop,weight,trace){
   const total=launchMs+downMs,land=launchMs/total;
   let motion=null,finished=false,geometry=null,baseSize=null;
   function fit(dx=0,dy=0){
-    const r=f.getBoundingClientRect(),st=arena.getBoundingClientRect(),art=layer?.getBoundingClientRect()||r;
+    const st=arena.getBoundingClientRect(),r=cameraWorldRect(f,st),art=layer?cameraWorldRect(layer,st):r;
     // Remove the current translation on a viewport resize, not the sprite's intrinsic
     // offsets. Existing stage shake moves both rectangles equally.
     const left=art.left-dx+art.width*(flipped?1-hi:lo),
@@ -669,7 +815,7 @@ function prepareFinisherFlight(to,dir,launchMs,downMs,rm,hitStop,weight,trace){
   // animation at its current time; no polling and no second animation.
   function refit(){
     if(!f.isConnected||!['launch','ko'].includes(f.dataset.pose))return;
-    const st=arena.getBoundingClientRect(),r=f.getBoundingClientRect();
+    const st=arena.getBoundingClientRect(),r=cameraWorldRect(f,st);
     if([st.width,st.height,r.width,r.height].every((v,i)=>Math.abs(v-baseSize[i])<.5))return;
     const t=getComputedStyle(f).transform,m=t==='none'?null:new DOMMatrixReadOnly(t);
     geometry=fit(m?.m41||0,m?.m42||0);publish();
@@ -722,7 +868,8 @@ function cinematicKO(from, to, job) {
   // behind the knockout/victory pose, without artificially delaying the fighters.
   const specialFxMs=Math.max(1400,remainingNative+(rm?Math.min(65,stop):stop)+500);
   const koFxMs=Sprite.duration(b,'ko',true)||1400;
-  const totalMs=Math.ceil(Math.max(retreatAt+retreatMs,landingMs+downMs)+finalHold);
+  const cueMs=Math.ceil(Math.max(retreatAt+retreatMs,landingMs+downMs,impactMs+specialFxMs));
+  const totalMs=cueMs+Math.max(finalHold,FINISHER.koCueHold);
   const dir=from==='L'?1:-1,fa=fighter(from),fb=fighter(to),approachGeometry=singleGeometry(job),dx=approachGeometry.dest;
   const place=()=>{fa.getAnimations().forEach(x=>x.cancel());setOffset(from,singleGeometry(job).dest);};
   S.koWinner=from;const started=Date.now();S.koUntil=started+totalMs;
@@ -730,8 +877,8 @@ function cinematicKO(from, to, job) {
   const trace=finisherTrace.last={phase:'approach',from,to,attacker:a.id,victim:b.id,boss,started,totalMs,
     contactFrame:job.info.frame,frames,contactTime,windupMs,windupRate:rate,hitStopMs:hitStop,
     specialMs,launchMs,downMs,holdMs:finalHold,impactMs,remainingMs,specialFxMs,koFxMs,
-    expectedAnnounceMs:impactMs,landingMs,motion:'compositor-speed-ramp',distance:0,lift:0,momentum,addedMotionLoops:0,bannerMs:FINISHER.bannerMs};
-  // Prepare the existing pixel HUD once during approach. Hidden until the hit;
+    expectedAnnounceMs:cueMs,koCueHold:FINISHER.koCueHold,landingMs,motion:'compositor-speed-ramp',distance:0,lift:0,momentum,addedMotionLoops:0,bannerMs:FINISHER.bannerMs};
+  // Prepare the existing pixel HUD once during approach. Hidden until the finisher ends;
   // no additional bitmap and no synchronous text rasterization at contact.
   const koBanner=document.createElement('div');
   koBanner.className='fx announce ko mb844-ko';koBanner.textContent='K.O.';
@@ -745,6 +892,7 @@ function cinematicKO(from, to, job) {
     pose(from,'special',specialMs);
     const anim=strikeAnimation(job);if(anim)anim.playbackRate=rate;
     emitTravelVfx('charge',from,point(from,.5),0,windupMs,true);
+    cameraCharge(job,windupMs);
     later(windupMs,contact);
   });
   function contact(){
@@ -760,9 +908,7 @@ function cinematicKO(from, to, job) {
     trace.impactAt=Date.now();trace.animationStart=trace.impactAt;trace.releaseAt=trace.impactAt+hitStop;
     registerContact(job);
     Sfx.play('special',a);Sfx.play('hit',b,{level:.38});
-    // Same callback as visible HP=0; a single announcement with no audio wait.
-    koBanner.style.visibility='';koBanner.style.animation='';later(FINISHER.bannerMs,()=>koBanner.remove());
-    trace.announceAt=Date.now();Sfx.playKOAnnouncer?.(0,totalMs-impactMs);
+    // No K.O. announcement at contact. HP, impact sound and VFX remain immediate.
 
     // Bake the hit-stop and speed change into native keyframes BEFORE the
     // expensive effect draw. It cannot extend the freeze by delaying a JS timer.
@@ -806,29 +952,54 @@ function cinematicKO(from, to, job) {
       Sfx.play('ko',a);Sfx.playVoice?.('ko',b);
       if(emitCombatVfx('ko',from,to,point(to,.38),koFxMs,true))finisherShake(boss?16:11,dir);
     });
-    at(retreatAt-impactMs,()=>{
+    let downReady=false,retreatReady=false,cueScheduled=false;
+    const beginRetreat=()=>{
+      if(combatActive!==job)return;
       const current=offsetX(from);fa.getAnimations().forEach(x=>x.cancel());setOffset(from,0);
-      fa.animate([{transform:'translateX('+current+'px)'},{transform:'translateX(0)'}],{duration:retreatMs,easing:'ease-out'});
+      const retreatMotion=fa.animate([{transform:'translateX('+current+'px)'},{transform:'translateX(0)'}],{duration:retreatMs,easing:'ease-out'});
       if(attackMotion){attackMotion.cancel();const i=finisherStripAnims.indexOf(attackMotion);if(i>=0)finisherStripAnims.splice(i,1);}
       pose(from,'guard');
+      retreatMotion.finished.then(()=>{if(combatActive!==job)return;retreatReady=true;trace.retreatDoneAt=Date.now();maybeCue();},()=>{});
+    };
+    at(retreatAt-impactMs,()=>{
+      if(combatActive!==job)return;
+      if(attackMotion&&attackMotion.playState!=='finished')attackMotion.finished.then(beginRetreat,()=>{});else beginRetreat();
     });
     const showHold=()=>{
       if(combatActive!==job)return;
-      fb.dataset.pose='ko';trace.phase='final-hold';trace.holdAt=Date.now();
-      // Hold the true final frame. A late first paint must not truncate a strip.
-      S.koUntil=trace.holdAt+finalHold;
-      later(finalHold,()=>{
-        if(combatActive!==job)return;
-        trace.phase='completed';trace.completedAt=Date.now();finisherTrace.completions++;finishCombatJob(job);
-      });
+      fb.dataset.pose='ko';trace.phase='final-hold';trace.holdAt=Date.now();downReady=true;maybeCue();
+    };
+    const maybeCue=()=>{
+      if(combatActive!==job||!downReady||!retreatReady||cueScheduled)return;
+      cueScheduled=true;
+      // The true final KD cell, attacker recovery and full special-art lifetime
+      // must all finish before the fixed pixel cue and Clifford play together.
+      const wait=Math.max(0,trace.animationStart+cueMs-impactMs-Date.now(),(trace.specialFxAt||trace.animationStart)+specialFxMs-Date.now());
+      const hold=Math.max(finalHold,FINISHER.koCueHold);
+      S.koUntil=Date.now()+wait+hold;
+      const cue=()=>{
+        if(combatActive!==job||S.screen!=='fight'||trace.announceAt)return;
+        cameraStop();trace.phase='ko-cue';
+        koBanner.style.visibility='';koBanner.style.animation='';
+        trace.announceAt=Date.now();Sfx.playKOAnnouncer?.(0,hold);
+        later(FINISHER.bannerMs,()=>koBanner.remove());
+        // Keep the original final down cell, let the approved KO clip finish,
+        // then allow the original result/victory scheduler to continue.
+        S.koUntil=trace.announceAt+hold;
+        later(hold,()=>{
+          if(combatActive!==job)return;
+          trace.phase='completed';trace.completedAt=Date.now();finisherTrace.completions++;finishCombatJob(job);
+        });
+      };
+      if(wait>0)later(wait,cue);else cue();
     };
     if(downMotion)downMotion.finished.then(showHold,()=>{});
     else at(hitStop+launchMs+downMs,showHold);
 
-    const enhanced=emitCombatVfx('special',from,to,p,specialFxMs,true);
+    const enhanced=emitCombatVfx('special',from,to,p,specialFxMs,true);trace.specialFxAt=Date.now();
     if(!enhanced)fx('spark big',p.contactX,p.contactY,'',520);
     jobNumber(job,{...p,x:p.contactX},dir);jobCombo(job);
-    finisherShake(enhanced?(boss?22:17):13,dir);
+    if(!cameraFinisher(job,p,flight,hitStop,launchMs,boss))legacyFinisherShake(enhanced?(boss?22:17):13,dir);
   }
 }
 function playMissPose(t,token){

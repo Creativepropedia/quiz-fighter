@@ -22,7 +22,7 @@
 <link rel="stylesheet" href="css/portrait-arcade.css?v=6.0.2">
 <link rel="stylesheet" href="css/mobile-arcade-layout.css?v=6.0.4">
 <link rel="stylesheet" href="css/menu-polish.css?v=6.1.0">
-<link rel="stylesheet" href="css/finisher.css?v=8.4.4">
+<link rel="stylesheet" href="css/finisher.css?v=8.7.0">
 <link rel="stylesheet" href="css/arena.css?v=7.0.0">
 <link rel="stylesheet" href="css/arcade-opening.css?v=8.4.5">
 <link rel="stylesheet" href="css/results.css?v=8.3.1">
@@ -97,7 +97,8 @@
         <div class="hpbar"><i class="trail"></i><i class="fill"></i></div><span class="hpnum"></span>
       </div>
     </header>
-    <main class="stage" id="stage">
+    <main class="stage mb87-camera-stage" id="stage">
+      <div id="mb-camera-world" class="mb-camera-world">
 <svg class="skyline" viewBox="0 0 1200 200" preserveAspectRatio="none" aria-hidden="true">
       <g fill="var(--city)">
         <rect x="0" y="110" width="70" height="90"/><rect x="60" y="70" width="55" height="130"/><rect x="120" y="120" width="80" height="80"/>
@@ -116,6 +117,7 @@
     </svg>
       <div class="fighter L" id="f-L" data-pose="guard"><div class="bubble"></div></div>
       <div class="fighter R" id="f-R" data-pose="guard"><div class="bubble"></div></div>
+      </div>
       <div id="cd" hidden aria-live="polite" aria-atomic="true"></div>
       <div class="winBanner" id="ovResult" hidden>
         <h1 id="ovTitle"></h1><div id="ovSub"></div><p id="ovPerfect" data-t="perfect" hidden></p><p id="ovUnlock"></p>
@@ -177,14 +179,14 @@
 <script src="js/net.js?v=8.0.0"></script>
 <script src="js/learning-system.js?v=8.0.0"></script>
 <script src="js/game.js?v=8.3.2"></script>
-<script src="js/fx.js?v=8.6.0"></script>
+<script src="js/fx.js?v=8.7.0"></script>
 <script src="js/fighters.js"></script>
 <script src="js/render.js?v=8.3.2"></script>
 <script src="js/menu-hyper.js?v=8.3.3"></script>
 <script src="js/input.js?v=8.3.3"></script>
 <script src="js/main.js?v=7.5.4"></script>
 <script src="js/menu-polish.js?v=8.5.0"></script>
-<script src="js/arena-engine.js?v=8.3.1"></script>
+<script src="js/arena-engine.js?v=8.7.0"></script>
 <script src="js/arcade-opening.js?v=8.4.5"></script>
 <script src="js/results-assets.js?v=7.3.0"></script>
 <script src="js/results-renderer.js?v=8.5.0"></script>

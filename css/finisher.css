@@ -24,3 +24,25 @@
   }
   @keyframes mb844-ko-still {0%,35%{opacity:1}100%{opacity:0}}
 }
+
+/* V8.7: #stage is still the original grid item, clipping rect and HUD host.
+   Only the contained world moves; fixed announcement/combo/text never zooms. */
+#stage > .mb-camera-world {
+  position:absolute;inset:0;overflow:visible;transform-origin:0 0;
+  z-index:0;pointer-events:none;
+}
+/* Keep the exact old skyline/floor fallback if an arena fails to load. */
+#scr-fight #stage.mb87-camera-stage::after{content:none!important;display:none!important}
+#stage > .mb-camera-world::after{
+  content:"";position:absolute;left:0;right:0;bottom:0;height:12%;
+  background:var(--floor);border-top:2px solid var(--floor-line);
+}
+#scr-fight #stage[data-arena] > .mb-camera-world::after{content:none!important;display:none!important}
+#scr-fight #stage[data-arena] > .mb-camera-world > .skyline{visibility:hidden}
+#scr-fight #stage:not([data-arena]) > .mb-camera-world > :is(.mb-arena-base,.mb-arena-floor,.mb-arena-motes){display:none!important}
+@media(max-width:820px) and (orientation:portrait){
+  :root #game #stage > .mb-camera-world::after{height:calc(var(--mb-portrait-foot) + 10px);background:linear-gradient(#242740,#171b30);border-top-color:#626b8a}
+}
+@media(max-height:520px) and (orientation:landscape){
+  :root #game #stage > .mb-camera-world::after{background:linear-gradient(#242740,#171b30);border-top-color:#626b8a}
+}
