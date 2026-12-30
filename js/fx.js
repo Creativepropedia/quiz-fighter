@@ -41,7 +41,7 @@ function clearCombatVfx() {
   try { if(typeof window!=='undefined')window.MoneyBattleVFX?.clear(); } catch (_) {}
 }
 // ---------- 格斗动画 ----------
-function pose(t, p, durationMs=0) { clearImpactHold(t); const f = fighter(t); poseEpoch[t]++; f.dataset.pose = p; Sprite.show(f, p, durationMs); }
+function pose(t, p, durationMs=0) { clearImpactHold(t); const f = fighter(t); poseEpoch[t]++; f.dataset.pose = p; Sprite.show(f, p, durationMs); signatureStrike(t,p,f); }
 function point(t, fy, bounds=null) { const s = bounds||stage().getBoundingClientRect(), r = fighter(t).getBoundingClientRect(); return { x:r.left - s.left + r.width / 2, y:r.top - s.top + r.height * fy, w:r.width, h:r.height }; }
 function shake(px) {
   // Respect reduced-motion preference; camera-only transformation, no pose/time changes.
@@ -131,6 +131,92 @@ const WEIGHT=Object.freeze({
 });
 const limit=(x,a,b)=>Math.max(a,Math.min(b,x));
 function reducedCombatMotion(){try{return !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches}catch(_){return false}}
+// V8.6 Signature Motion — all 12 visual profiles. Durations, endpoints, contact
+// frames, damage, recoil and the established KO flight still belong to V8.5.
+// Each profile uses 5 monotone travel keyframes on the existing transform track.
+// The four approved preview profiles retain their curves; the other eight are
+// calibrated to their original motion/pose character. No added render loop.
+// Travel: [time fraction, distance fraction]; pose: anticipation exponent,
+// contact window factor, recovery exponent. Hop is a small visual dash only.
+const SIGNATURE_MOTION=Object.freeze({
+ 'ah-chye':{style:'rapid-strike',dash:[[0,0],[.20,.30],[.49,.77],[.79,.96],[1,1]],retreat:[[0,0],[.17,.32],[.52,.82],[.86,.99],[1,1]],pre:.95,burst:.68,settle:1.18,hop:0},
+ 'penny':{style:'light-footwork',dash:[[0,0],[.15,.24],[.43,.70],[.71,.95],[1,1]],retreat:[[0,0],[.13,.36],[.45,.77],[.77,.97],[1,1]],pre:1.20,burst:.70,settle:1.40,hop:0},
+ 'boss-lim':{style:'planted-power',dash:[[0,0],[.27,.08],[.54,.48],[.82,.88],[1,1]],retreat:[[0,0],[.23,.12],[.55,.51],[.87,.92],[1,1]],pre:.66,burst:.89,settle:.88,hop:0},
+ 'budget-queen':{style:'fluid-martial-arts',dash:[[0,0],[.22,.18],[.52,.63],[.80,.96],[1,1]],retreat:[[0,0],[.20,.21],[.51,.64],[.81,.95],[1,1]],pre:1.10,burst:.74,settle:1.20,hop:0},
+ 'scam-buster':{style:'tactical-burst',dash:[[0,0],[.18,.24],[.42,.69],[.70,.96],[1,1]],retreat:[[0,0],[.16,.21],[.43,.81],[.73,.99],[1,1]],pre:.88,burst:.61,settle:.92,hop:0},
+ 'startup-kid':{style:'quick-hustle',dash:[[0,0],[.18,.09],[.42,.56],[.72,.90],[1,1]],retreat:[[0,0],[.18,.17],[.44,.73],[.74,.95],[1,1]],pre:1.35,burst:.66,settle:1.31,hop:0},
+ 'rich-auntie':{style:'confident-swing',dash:[[0,0],[.25,.12],[.56,.64],[.83,.95],[1,1]],retreat:[[0,0],[.25,.17],[.59,.70],[.85,.95],[1,1]],pre:.70,burst:.87,settle:1.05,hop:0},
+ 'boxing-kangaroo':{style:'spring-loaded',dash:[[0,0],[.19,.09],[.43,.52],[.70,.89],[1,1]],retreat:[[0,0],[.24,.10],[.55,.64],[.82,.95],[1,1]],pre:1.31,burst:.76,settle:1.24,hop:.045},
+ 'greedy-bear':{style:'heavy-surge',dash:[[0,0],[.27,.05],[.56,.37],[.82,.86],[1,1]],retreat:[[0,0],[.24,.08],[.59,.62],[.91,.98],[1,1]],pre:.53,burst:.90,settle:.80,hop:0},
+ 'mr-worker':{style:'frustration-release',dash:[[0,0],[.24,.07],[.48,.40],[.78,.95],[1,1]],retreat:[[0,0],[.24,.16],[.55,.77],[.88,.98],[1,1]],pre:.50,burst:.79,settle:.70,hop:0},
+ 'money-god':{style:'divine-glide',dash:[[0,0],[.25,.16],[.55,.48],[.80,.86],[1,1]],retreat:[[0,0],[.23,.15],[.57,.55],[.84,.91],[1,1]],pre:.80,burst:.86,settle:1.55,hop:0},
+ 'mr-million':{style:'boss-pressure',dash:[[0,0],[.25,.08],[.53,.43],[.80,.93],[1,1]],retreat:[[0,0],[.18,.13],[.57,.65],[.85,.94],[1,1]],pre:.62,burst:.91,settle:1.40,hop:0}
+});
+const signatureKeyCache=new Map(); // at most 36 cached lists; no sprite image copies
+const signatureStats={poses:0,travel:0,fallbacks:0,hops:0,lastPose:null,lastTravel:null};
+const signatureMotionQuery=(()=>{try{return window.matchMedia?.('(prefers-reduced-motion: reduce)')}catch(_){return null}})();
+function signatureEnabled(){return !signatureMotionQuery?.matches}
+function signatureFrames(role,poseName,n){
+  const p=SIGNATURE_MOTION[role];
+  const expected=poseName==='jab'?5:poseName==='kick'?6:poseName==='special'?10:0;
+  if(!p||n!==expected)return null; // future custom sheet falls back to its original animation
+  const info=poseName==='special'?SPECIAL_CONTACT[role]:CONTACT[role]?.[poseName==='jab'?0:1];
+  const contact=(info?.[0]||0)-1;
+  if(contact<1||contact>=n-1)return null;
+  const cacheKey=role+':'+poseName;
+  if(signatureKeyCache.has(cacheKey))return signatureKeyCache.get(cacheKey);
+  const center=(contact+.5)/n;
+  const begin=Math.max(.10,center-(.5/n)*p.burst),end=Math.min(.95,center+.5/n);
+  const keys=Array.from({length:n},(_,i)=>({
+    offset:i<contact?begin*(i/contact)**p.pre:i===contact?begin:end+(1-end)*((i-contact-1)/(n-contact-1))**p.settle,
+    transform:'translateX('+(-i/n*100)+'%)',easing:'steps(1,end)'
+  }));
+  keys.push({...keys[keys.length-1],offset:1});
+  // Exact unchanged impact clock is inside the same contact cell. Guard against
+  // non-monotone or invalid profiles; do not modify an animation in that case.
+  if(!(keys[contact].offset<center&&keys[contact+1].offset>center)||
+     keys.some((k,i)=>!Number.isFinite(k.offset)||k.offset<0||k.offset>1||(i&&k.offset<=keys[i-1].offset)))return null;
+  signatureKeyCache.set(cacheKey,keys);return keys;
+}
+function signatureStrike(t,p,f){
+  if(!signatureEnabled()||!['jab','kick','special'].includes(p))return;
+  try{
+    const c=CHARS[S.chars[t]],action=c?.sprite?.actions?.[c?.sprite?.poses?.[p]];
+    const keys=signatureFrames(c?.id,p,action?.frames);
+    if(!keys)return;
+    // Edit the existing CSSAnimation effect, not a second animation. Its duration,
+    // currentTime, playbackRate, pause state and contact scheduler stay unchanged.
+    const effect=f.querySelector('.act.on .sprs')?.getAnimations()[0]?.effect;
+    if(!effect||typeof effect.setKeyframes!=='function'||typeof effect.updateTiming!=='function')return;
+    const originalEasing=effect.getTiming().easing;
+    try{effect.updateTiming({easing:'linear'});effect.setKeyframes(keys)}
+    catch(_){try{effect.updateTiming({easing:originalEasing})}catch(_){}signatureStats.fallbacks++;return;}
+    signatureStats.poses++;signatureStats.lastPose={role:c.id,action:p,frames:action.frames,keys:keys.length};
+  }catch(_){signatureStats.fallbacks++}
+}
+function signatureTravel(t,from,dest,kind,ms,height=0,fromY=0,allowHop=true){
+  // No new geometry read. The caller already has actor height and the current
+  // transform, so the optional 5px max hop is bounded without another reflow.
+  const p=SIGNATURE_MOTION[CHARS[S.chars[t]]?.id];
+  if(!p||!signatureEnabled()||!p[kind]||Math.abs(dest-from)<3||!Number.isFinite(from)||!Number.isFinite(dest))return null;
+  const hop=allowHop&&kind==='dash'&&ms>=130&&p.hop?Math.min(Math.max(0,height)*p.hop,5):0;
+  const curve=p[kind],keys=curve.map(([time,pos],i)=>({
+    offset:time,
+    transform:'translate('+((dest-from)*pos+from)+'px,'+(fromY*(1-time)-hop*Math.sin(Math.PI*time))+'px)',
+    easing:i===curve.length-2?'cubic-bezier(.2,.65,.6,1)':'linear'
+  }));
+  if(!fromY)keys[0].transform='translateX('+from+'px)';
+  keys[keys.length-1].transform='translateX('+dest+'px)';
+  signatureStats.travel++;if(hop)signatureStats.hops++;
+  signatureStats.lastTravel={role:CHARS[S.chars[t]].id,kind,duration:ms,keys:keys.length,hop};
+  return keys;
+}
+window.MoneyBattleSignature=Object.freeze({
+  audit:()=>({version:'8.6.0',enabled:signatureEnabled(),roles:Object.keys(SIGNATURE_MOTION).length,
+    actions:Object.keys(SIGNATURE_MOTION).length*3,cachedPoses:signatureKeyCache.size,addedMotionLoops:0,newAssets:0,
+    ...signatureStats,profiles:Object.entries(SIGNATURE_MOTION).map(([id,p])=>({id,style:p.style}))})
+});
+
 function impactProfile(job){
   const kick=job.action==='kick',strength=WEIGHT[CHARS[S.chars[job.from]].id]?.[0]||1;
   const mass=WEIGHT[CHARS[S.chars[job.to]].id]?.[1]||1,rm=reducedCombatMotion();
@@ -208,11 +294,16 @@ function offsetX(t){
   return transform==='none'?0:new DOMMatrixReadOnly(transform).m41;
 }
 function homePoint(t,fy,bounds){const p=point(t,fy,bounds);p.x-=offsetX(t);return p;}
-function moveCombat(t,dest,ms,easing,done,kind='dash'){
-  const f=fighter(t),from=offsetX(t),old=movement[t];
+function moveCombat(t,dest,ms,easing,done,kind='dash',height=0){
+  const f=fighter(t),transform=getComputedStyle(f).transform,position=transform==='none'?null:new DOMMatrixReadOnly(transform);
+  const from=position?.m41||0,fromY=position?.m42||0,old=movement[t];
   if(old){old.animation.onfinish=null;old.animation.cancel();}
-  f.style.transform='translateX('+from+'px)';
-  const animation=f.animate([{transform:'translateX('+from+'px)'},{transform:'translateX('+dest+'px)'}],{duration:ms,easing,fill:'forwards'});
+  // An exchange can interrupt a spring-loaded dash. Continue from its existing
+  // vertical offset and settle to the original floor before contact (no teleport).
+  const first=fromY?'translate('+from+'px,'+fromY+'px)':'translateX('+from+'px)';
+  f.style.transform=first;
+  const signature=signatureTravel(t,from,dest,kind,ms,height,fromY,!exchange);
+  const animation=f.animate(signature||[{transform:first},{transform:'translateX('+dest+'px)'}],{duration:ms,easing:signature?'linear':easing,fill:'forwards'});
   const record=movement[t]={animation,dest,kind};
   animation.onfinish=()=>{
     if(movement[t]!==record)return;
@@ -255,7 +346,7 @@ function singleGeometry(job,planned=false){
   if(planned&&movement[job.to])b.x+=movement[job.to].dest-offsetX(job.to);
   const target=b.x-dir*gapFor(job,b);
   const dest=dir*Math.max(0,dir*(target-a.x));
-  return {bounds,dir,dest};
+  return {bounds,dir,dest,actorHeight:a.h};
 }
 function pairGeometry(pair){
   const bounds=stage().getBoundingClientRect(),l=homePoint('L',.5,bounds),r=homePoint('R',.5,bounds);
@@ -394,7 +485,7 @@ function singleStart(job){
   if(travel<Math.max(3,start.w*.035)){combatStats.closeStarts++;windup();return;}
   if(dashMs<DASH_MS)combatStats.closeStarts++;
   job.phase='approach';pose(job.from,'dash');
-  moveCombat(job.from,dest,dashMs,'cubic-bezier(.35,.05,.65,1)',windup);
+  moveCombat(job.from,dest,dashMs,'cubic-bezier(.35,.05,.65,1)',windup,'dash',start.h);
   job.task=combatDelay(18,()=>{if(lanes[job.from]===job&&!job.pair&&job.phase==='approach')emitTravelVfx('dash',job.from,start,dx,Math.max(70,dashMs-18));});
 }
 function exchangeContact(pair){
@@ -458,7 +549,7 @@ function exchangeStart(first,second){
         j.phase='windup';
       }
       pair.task=combatDelay(duration,()=>exchangeContact(pair));
-    });
+    },'dash',start.h);
     if(Math.abs(dx)>3)emitTravelVfx('dash',t,start,dx,dashMs);
   }
 }
@@ -509,7 +600,7 @@ function forceCombatKO(from,to){
 }
 const copyJob=j=>j?{...j,task:undefined,info:j.info?{...j.info}:undefined}:null;
 window.MoneyBattleCombat=Object.freeze({
-  audit:()=>({version:'8.4.1',refinementVersion:'8.5.0',busy:combatBusy(),active:copyJob(combatActive||lanes[combatStats.last?.from]||lanes.L||lanes.R),
+  audit:()=>({version:'8.4.1',refinementVersion:'8.5.0',signatureVersion:'8.6.0',busy:combatBusy(),active:copyJob(combatActive||lanes[combatStats.last?.from]||lanes.L||lanes.R),
     activeBySide:{L:copyJob(lanes.L),R:copyJob(lanes.R)},exchange:exchange?{id:exchange.id,phase:exchange.phase}:null,
     retreating:TEAMS.filter(t=>movement[t]?.kind==='retreat'&&!lanes[t]),
     recoiling:TEAMS.filter(t=>movement[t]?.kind==='recoil'),holding:TEAMS.filter(t=>impactHolds[t]),
@@ -632,7 +723,7 @@ function cinematicKO(from, to, job) {
   const specialFxMs=Math.max(1400,remainingNative+(rm?Math.min(65,stop):stop)+500);
   const koFxMs=Sprite.duration(b,'ko',true)||1400;
   const totalMs=Math.ceil(Math.max(retreatAt+retreatMs,landingMs+downMs)+finalHold);
-  const dir=from==='L'?1:-1,fa=fighter(from),fb=fighter(to),dx=singleGeometry(job).dest;
+  const dir=from==='L'?1:-1,fa=fighter(from),fb=fighter(to),approachGeometry=singleGeometry(job),dx=approachGeometry.dest;
   const place=()=>{fa.getAnimations().forEach(x=>x.cancel());setOffset(from,singleGeometry(job).dest);};
   S.koWinner=from;const started=Date.now();S.koUntil=started+totalMs;
   finisherTrace.starts++;
@@ -647,7 +738,8 @@ function cinematicKO(from, to, job) {
   koBanner.style.visibility='hidden';koBanner.style.animation='none';
   stage().appendChild(koBanner);
   pose(from,'dash');
-  fa.animate([{transform:'translateX(0)'},{transform:'translateX('+dx+'px)'}],{duration:DASH_MS,easing:'ease-in',fill:'forwards'});
+  const approach=signatureTravel(from,0,dx,'dash',DASH_MS,approachGeometry.actorHeight);
+  fa.animate(approach||[{transform:'translateX(0)'},{transform:'translateX('+dx+'px)'}],{duration:DASH_MS,easing:approach?'linear':'ease-in',fill:'forwards'});
   later(DASH_MS,()=>{
     place();trace.phase='windup';trace.windupAt=Date.now();
     pose(from,'special',specialMs);
