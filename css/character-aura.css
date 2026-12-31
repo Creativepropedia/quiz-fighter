@@ -1,0 +1,27 @@
+/* Money Battle 8.9.0: visual only. No actor dimensions or transforms changed.
+   Aura is a child of the actual moving fighter, not a second combat actor. */
+#scr-fight #stage .fighter > .mb89-aura {
+ position:absolute; height:94%; width:auto; aspect-ratio:112/108; bottom:-2%; left:50%;
+ transform:translateX(-50%); overflow:hidden; z-index:0; pointer-events:none;
+ contain:paint; isolation:isolate;
+}
+#scr-fight #stage .fighter > .mb89-aura[data-role="greedy-bear"] {height:110%}
+#scr-fight #stage .fighter.mb89-aura-active > .art {z-index:1}
+#scr-fight #stage .mb89-aura > .mb89-aura-strip {
+ position:absolute; inset:0 auto 0 0; width:800%; height:100%; display:block;
+ background:var(--mb89-aura-image) 0 0 / 100% 100% no-repeat;
+ image-rendering:pixelated; animation:mb89-aura-cells var(--mb89-aura-period,960ms) steps(8) infinite;
+ will-change:transform;
+}
+@keyframes mb89-aura-cells {from{transform:translateX(0)}to{transform:translateX(-100%)}}
+/* Protect the opponent too during a close exchange. The outer half continues
+   animating; the inner half never competes with the two contact sprites/VFX. */
+#scr-fight #stage.mb89-close .fighter.L > .mb89-aura {clip-path:inset(0 50% 0 0);opacity:.62}
+#scr-fight #stage.mb89-close .fighter.R > .mb89-aura {clip-path:inset(0 0 0 50%);opacity:.62}
+#scr-fight #stage .fighter[data-pose="special"] > .mb89-aura {opacity:.52}
+#scr-fight #stage .fighter:is([data-pose="ko"],[data-pose="launch"],[data-pose="win"],[data-pose="draw"],[data-pose="intro"],[data-pose="miss"]) > .mb89-aura {visibility:hidden}
+#scr-fight #stage .fighter:is([data-pose="ko"],[data-pose="launch"],[data-pose="win"],[data-pose="draw"],[data-pose="intro"],[data-pose="miss"]) .mb89-aura-strip,
+#scr-fight #stage[data-mb89-paused="1"] .mb89-aura-strip {animation-play-state:paused}
+@media(prefers-reduced-motion:reduce){
+ #scr-fight #stage .mb89-aura-strip{animation:none!important;will-change:auto}
+}

@@ -51,6 +51,7 @@
    const q=get(t);if(!q||!Number.isInteger(answered)||answered<0||answered<q.through)return;
    if(validCount(count,answered)){q.count=count;q.through=answered;}
    else if(answered>q.through){q.count=0;q.through=answered;} // legacy peers: do not invent prior answers
+   try { window.MoneyBattleAura?.restore(t); } catch (_) {}
   });
  }
  const count=t=>safe(()=>get(t)?.count||0,0);
@@ -287,6 +288,7 @@
  function refresh(){
   return safe(()=>{
    const s=game();if(!s)return;
+   try { window.MoneyBattleAura?.sync(); } catch (_) {}
    install();if(!stageNode)return;
    document.documentElement.classList.toggle('mb-hud-paused',!!s.paused);
    if(window.__game&&window.__game.HUD!==api)window.__game.HUD=api;

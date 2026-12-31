@@ -41,7 +41,7 @@ function clearCombatVfx() {
   try { if(typeof window!=='undefined')window.MoneyBattleVFX?.clear(); } catch (_) {}
 }
 // ---------- 格斗动画 ----------
-function pose(t, p, durationMs=0) { clearImpactHold(t); const f = fighter(t); poseEpoch[t]++; f.dataset.pose = p; Sprite.show(f, p, durationMs); signatureStrike(t,p,f); }
+function pose(t, p, durationMs=0) { clearImpactHold(t); const f = fighter(t); poseEpoch[t]++; f.dataset.pose = p; Sprite.show(f, p, durationMs); signatureStrike(t,p,f); try { window.MoneyBattleAura?.pose(); } catch (_) {} }
 function point(t, fy, bounds=null) { const s = bounds||stage().getBoundingClientRect(), r = cameraWorldRect(fighter(t),s); return { x:r.left - s.left + r.width / 2, y:r.top - s.top + r.height * fy, w:r.width, h:r.height }; }
 function shake(px) {
   // Respect reduced-motion preference; camera-only transformation, no pose/time changes.
@@ -59,6 +59,7 @@ function fx(cls, x, y, content, ms) {
 }
 function announce(content, cls) { fx('announce ' + (cls || ''), null, null, content, cls ? 1700 : 900); }
 function clearEffects(keepCombat=false) {
+  if(!keepCombat)try { window.MoneyBattleAura?.clear(); } catch (_) {}
   cameraStop();
   window.MoneyBattleRoundUI?.reset?.();
   if(!keepCombat) resetCombatTimeline();
@@ -510,6 +511,7 @@ function registerContact(job,paint=true,stamp=Date.now()){
   if(job.contact)return;
   job.contact=true;pendingDamage[job.to]=Math.max(0,pendingDamage[job.to]-job.damage);
   combatStats.contacts++;job.phase='impact';job.impactAt=stamp;
+  try { window.MoneyBattleAura?.contact(job.from,job.streak,job.answer); } catch (_) {}
   if(paint)renderHP();
 }
 function jobCombo(job){
@@ -995,6 +997,7 @@ function cinematicKO(from, to, job) {
           koBanner.className='fx announce ko mb844-ko';koBanner.textContent='K.O.';
           stage().appendChild(koBanner);later(FINISHER.bannerMs,()=>koBanner.remove());
         }
+        try { window.MoneyBattleAura?.finishRound(); } catch (_) {}
         trace.announceAt=Date.now();Sfx.playKOAnnouncer?.(0,cueHold);
         if(presented&&perfect)later(1050,()=>{
           if(combatActive===job&&S.screen==='fight'&&S.match?.id===trace.matchId&&S.match?.attempt===trace.attempt){
